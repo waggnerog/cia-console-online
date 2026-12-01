@@ -39,7 +39,7 @@ jobs:
       - name: Resolve security update candidate (diagnostic)
         run: |
           cp package-lock.json /tmp/cia-original-lock.json
-          npm pkg set 'overrides.@expo/cli=58.1.22'
+          npm pkg set 'overrides.@expo/cli=58.1.22' 'dependencies.expo=58.1.0' 'dependencies.expo-file-system=58.0.15' 'dependencies.expo-location=58.0.23' 'dependencies.expo-network=58.0.6' 'dependencies.expo-secure-store=58.0.3' 'dependencies.react-native=0.88.1'
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync("/tmp/cia-original-lock.json"));const b=JSON.parse(fs.readFileSync("package-lock.json"));const patch={set:{},remove:[]};for(const k of Object.keys(a.packages))if(!(k in b.packages))patch.remove.push(k);for(const [k,v] of Object.entries(b.packages))if(JSON.stringify(a.packages[k])!==JSON.stringify(v))patch.set[k]=v;console.log("CIA_LOCK_PATCH_START");console.log(JSON.stringify(patch));console.log("CIA_LOCK_PATCH_END")'
           npm audit --package-lock-only --omit=dev --json > /tmp/cia-candidate-audit.json || true
