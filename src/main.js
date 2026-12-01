@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
+import { mountVisits } from './modules/visitas.js';
 
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://naaqdwjtastjnckizfqd.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_YzXtLMPE--5I7yvxkOgikQ_eYZ13h4V';
@@ -553,6 +554,7 @@ const roleLabel={owner:'Proprietário CIA',admin:'Admin',bko:'BKO',supervisor:'S
 function hasRole(...roles){return roles.includes(state.membership?.role)}
 function canViewExecution(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canAnalyze(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst')}
+function canViewVisits(){return !!state.services?.field_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canReport(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canSettings(){return hasRole('owner','admin','bko','analyst')}
 function canMaster(){return hasRole('owner','admin')}
@@ -562,7 +564,7 @@ function canUseCsv(){return state.services?.bko_enabled&&hasRole('owner','admin'
 function canUseField(){return state.services?.field_enabled&&hasRole('promoter','field')}
 function routeName(){
   const route=(location.hash||'#execucao').replace('#','');
-  return ['execucao','relatorios','configuracoes','perfil','campo','ambientes','suporte-admin'].includes(route)?route:'execucao';
+  return ['execucao','visitas','relatorios','configuracoes','perfil','campo','ambientes','suporte-admin'].includes(route)?route:'execucao';
 }
 function initials(name){
   return String(name||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()||'').join('')||'U';
@@ -570,7 +572,7 @@ function initials(name){
 function appHeader(active){
   const display=state.membership?.display_name||state.user?.email?.split('@')[0]||'Usuário';
   const envOptions=state.environments.map(e=>'<option value="'+e.workspace_id+'" '+(e.workspace_id===state.membership?.workspace_id?'selected':'')+'>'+esc(e.workspace_name)+'</option>').join('');
-  const nav=(canViewExecution()?'<button data-route="execucao" class="'+(active==='execucao'?'active':'')+'">Execução</button>':'')+(canReport()?'<button data-route="relatorios" class="'+(active==='relatorios'?'active':'')+'">Relatórios</button>':'')+(canSettings()?'<button data-route="configuracoes" class="'+(active==='configuracoes'?'active':'')+'">Configurações</button>':'')+(canManageEnvironments()?'<button data-route="ambientes" class="'+(active==='ambientes'?'active':'')+'">Ambientes</button><button data-route="suporte-admin" class="'+(active==='suporte-admin'?'active':'')+'">Suporte</button>':'');
+  const nav=(canViewExecution()?'<button data-route="execucao" class="'+(active==='execucao'?'active':'')+'">Execução</button>':'')+(canViewVisits()?'<button data-route="visitas" class="'+(active==='visitas'?'active':'')+'">Visitas</button>':'')+(canReport()?'<button data-route="relatorios" class="'+(active==='relatorios'?'active':'')+'">Relatórios</button>':'')+(canSettings()?'<button data-route="configuracoes" class="'+(active==='configuracoes'?'active':'')+'">Configurações</button>':'')+(canManageEnvironments()?'<button data-route="ambientes" class="'+(active==='ambientes'?'active':'')+'">Ambientes</button><button data-route="suporte-admin" class="'+(active==='suporte-admin'?'active':'')+'">Suporte</button>':'');
   return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>AMBIENTE</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions"><button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><button data-route="perfil" class="avatar avatar-btn" title="Perfil">'+initials(display)+'</button><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
 }
 function bindGlobalNav(){
@@ -1368,6 +1370,7 @@ function render(){
   document.querySelector('.back-to-top')?.remove();
   const route=routeName();
   if(route==='campo'){if(canUseField()){field();return}accessDenied('CIA Campo indisponível','Seu usuário ou este Ambiente não possui acesso ao serviço CIA Campo.');return}
+  if(route==='visitas'){if(!canViewVisits()){accessDenied('Visitas indisponíveis','Este Ambiente precisa do CIA Campo e de um perfil de acompanhamento.');return}app.innerHTML='<div class="page-shell">'+appHeader('visitas')+'<main class="cia-visits" id="ciaVisits"></main></div>';bindGlobalNav();mountVisits(document.getElementById('ciaVisits'),{supabase,workspaceId:state.membership.workspace_id,today:fieldDayKey(),timezone:state.workspace?.settings?.timezone||'America/Sao_Paulo',modal});return}
   if(route==='relatorios'){if(canReport()){reports();return}routeName();accessDenied('Relatórios indisponíveis','Sua função não possui acesso aos relatórios deste Ambiente.');return}
   if(route==='configuracoes'){if(canSettings()){settings();return}accessDenied('Configurações indisponíveis','Sua função não administra configurações deste Ambiente.');return}
   if(route==='perfil'){profile();return}
