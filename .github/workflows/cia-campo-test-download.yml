@@ -29,6 +29,7 @@ jobs:
           run-id: 46700120880
           artifact-ids: 15517048508
           path: apk
+          merge-multiple: true
       - name: Publish immutable test release
         env:
           GH_TOKEN: ${{ github.token }}
