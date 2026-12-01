@@ -398,7 +398,7 @@ export async function queueEvidence(args: {
     mimeType: args.mimeType,
     originalFileName: args.originalFileName,
     capturedAt: new Date().toISOString(),
-    category: args.category
+    category: args.category || 'Não categorizada'
   };
 
   await enqueue(item);
