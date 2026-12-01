@@ -1,0 +1,38 @@
+name: CIA Campo - publicar APK de homologacao
+on:
+  push:
+    branches: [feat/cia-campo-android]
+    paths:
+      - '.github/workflows/cia-campo-test-download.yml'
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'waggnerog/cia-console-online'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Retrieve verified APK
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: waggnerog/cia-console-online
+          run-id: 46700120880
+          artifact-ids: 15517048508
+          path: apk
+      - name: Publish immutable test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apk
+          test -f CIA-Campo-Teste.apk
+          test -f SHA256.txt
+          expected="$(awk 'NR==1 {print $1}' SHA256.txt)"
+          echo "$expected  CIA-Campo-Teste.apk" | sha256sum -c -
+          TOOLS="$(find "${ANDROID_HOME}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
+          "$TOOLS/apksigner" verify --verbose CIA-Campo-Teste.apk
+          "$TOOLS/aapt" dump badging CIA-Campo-Teste.apk | grep "^package: name='com.usecia.campo.preview'"
+          printf '%s  CIA-Campo-Teste.apk\n' "$expected" > SHA256.txt
+          gh release create cia-campo-teste-20261201 --repo waggnerog/cia-console-online --target 55bdee42b38a47688e1a57d37ef02ccd4c3ab9ee --prerelease --title 'CIA Campo Teste - 01/12/2026' --notes 'APK de homologação Android. Não é a versão oficial Google Play. Use somente uma conta de teste.' CIA-Campo-Teste.apk SHA256.txt
