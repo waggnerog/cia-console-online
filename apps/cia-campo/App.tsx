@@ -4,6 +4,7 @@ import {
   Alert,
   AppState,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -245,7 +246,7 @@ function VisitCard({
           </Text>
           <Text style={styles.visitName}>{visit.store?.name || 'Loja'}</Text>
           <Text style={styles.visitOperation}>
-            {visit.operation?.name || 'Visita em campo'}
+            {visit.scheduled_for.split('-').reverse().join('/')} · {visit.operation?.name || 'Visita em campo'}
           </Text>
         </View>
         <Text style={styles.chevron}>›</Text>
@@ -553,16 +554,16 @@ function VisitScreen({
           })
         )}
 
-        {photoTask && visit.status === 'in_progress' && (
-          <View style={styles.categoryPanel}>
+        <Modal visible={Boolean(photoTask && visit.status === 'in_progress')} transparent animationType="fade" onRequestClose={() => setPhotoTask(null)}>
+          <View style={styles.categoryBackdrop}><View style={styles.categoryPanel}>
             <Text style={styles.sectionTitle}>Qual o tipo de foto?</Text>
-            <Text style={styles.taskInstructions}>Escolha a categoria para abrir a câmera.</Text>
+            <Text style={styles.taskInstructions}>{visit.tasks.find(t => t.id === photoTask)?.title || 'Tarefa'} · Escolha a categoria para abrir a câmera.</Text>
             <View style={styles.categoryGrid}>
-              {categories.map(category => <Pressable key={category} accessibilityRole="button" disabled={busy} style={styles.categoryChip} onPress={() => { const taskId = photoTask; setPhotoTask(null); void onPhoto(taskId, category); }}><Text style={styles.categoryText}>{category}</Text></Pressable>)}
+              {categories.map(category => <Pressable key={category} accessibilityRole="button" disabled={busy} style={styles.categoryChip} onPress={() => { const taskId = photoTask; if (!taskId) return; setPhotoTask(null); void onPhoto(taskId, category); }}><Text style={styles.categoryText}>{category}</Text></Pressable>)}
             </View>
             <Pressable accessibilityRole="button" onPress={() => setPhotoTask(null)}><Text style={styles.logout}>Cancelar</Text></Pressable>
-          </View>
-        )}
+          </View></View>
+        </Modal>
 
         <View style={styles.checkoutArea}>
           <Text style={styles.checkoutTitle}>
@@ -858,7 +859,7 @@ export default function App() {
         status: 'in_progress',
         check_in_at: result.at
       });
-      await refreshQueue();
+      await refreshQueue().catch(() => null);
       Alert.alert(
         result.queued ? 'Check-in salvo' : 'Check-in realizado',
         result.queued
@@ -1004,6 +1005,7 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  categoryBackdrop: { flex: 1, justifyContent: 'center', backgroundColor: 'rgba(15,23,42,.45)', padding: 20 },
   categoryPanel: { padding: 16, backgroundColor: '#fff', borderRadius: 16, gap: 10, marginVertical: 10 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   categoryChip: { paddingVertical: 12, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#edf2ff', minHeight: 44 },
