@@ -16,7 +16,7 @@ export type Bootstrap = {
   services: { field_enabled: boolean };
 };
 
-function dayKey(timeZone = 'America/Sao_Paulo') {
+export function dayKey(timeZone = 'America/Sao_Paulo') {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -160,8 +160,8 @@ export async function loadVisits(
     )
     .eq('workspace_id', workspaceId)
     .eq('field_user_id', userId)
-    .eq('scheduled_for', day)
-    .order('created_at');
+    .or('scheduled_for.eq.' + day + ',and(status.eq.in_progress,scheduled_for.lt.' + day + ')')
+    .order('scheduled_for').order('created_at');
 
   if (visitsError) throw visitsError;
 
@@ -212,6 +212,11 @@ export function requiredPhotoCount(visit: Visit) {
   );
 }
 
+export function evidencePath(item: Extract<QueueItem, { kind: 'evidence' }>) {
+  const ext = item.mimeType === 'image/png' ? 'png' : item.mimeType === 'image/webp' ? 'webp' : 'jpg';
+  return [item.workspaceId,item.userId,item.visitId,item.taskId,item.id].join('/') + '.' + ext;
+}
+
 export function isVisitComplete(
   visit: Visit,
   pendingItems: QueueItem[] = []
@@ -221,11 +226,12 @@ export function isVisitComplete(
   return visit.tasks.every((task) => {
     if (!task.required) return true;
     const sent = visit.evidences.filter((e) => e.photo_task_id === task.id).length;
+    const paths = new Set(visit.evidences.map(e => e.storage_path));
     const pending = pendingItems.filter(
       (q) =>
         q.kind === 'evidence' &&
         q.visitId === visit.id &&
-        q.taskId === task.id
+        q.taskId === task.id && q.workspaceId === visit.workspace_id && !paths.has(evidencePath(q))
     ).length;
     return sent + pending >= (task.min_photos || 1);
   });
@@ -341,12 +347,14 @@ export async function queueEvidence(args: {
   localUri: string;
   mimeType: string;
   originalFileName: string;
+  category?: string;
 }): Promise<{ queued: boolean }> {
   const { visit, task } = args;
 
   if (visit.status !== 'in_progress' || !visit.check_in_at || visit.check_out_at) {
     throw new Error('Faça check-in antes de registrar fotos.');
   }
+  if (!visit.tasks.some((t) => t.id === task.id)) throw new Error('Tarefa não pertence a esta visita.');
 
   const {
     data: { session }
@@ -357,12 +365,13 @@ export async function queueEvidence(args: {
   const currentCount = visit.evidences.filter(
     (e) => e.photo_task_id === task.id
   ).length;
+  const existingPaths = new Set(visit.evidences.map(e => e.storage_path));
   const pendingCount = (await readQueue()).filter(
     (q) =>
       q.kind === 'evidence' &&
       q.userId === userId &&
       q.visitId === visit.id &&
-      q.taskId === task.id
+      q.taskId === task.id && !existingPaths.has(evidencePath(q))
   ).length;
 
   if (
@@ -388,7 +397,8 @@ export async function queueEvidence(args: {
     localUri: args.localUri,
     mimeType: args.mimeType,
     originalFileName: args.originalFileName,
-    capturedAt: new Date().toISOString()
+    capturedAt: new Date().toISOString(),
+    category: args.category
   };
 
   await enqueue(item);
@@ -411,13 +421,7 @@ async function executeEvidence(
   userId: string
 ) {
   if (item.userId !== userId) throw new Error('Evidência pertence a outro usuário.');
-  const extension =
-    item.mimeType === 'image/png'
-      ? 'png'
-      : item.mimeType === 'image/webp'
-        ? 'webp'
-        : 'jpg';
-  const path = `${item.workspaceId}/${userId}/${item.visitId}/${item.taskId}/${item.id}.${extension}`;
+  const path = evidencePath(item);
 
   const { data: existing, error: existingError } = await supabase
     .from('evidences')
@@ -474,7 +478,8 @@ async function executeEvidence(
       metadata: {
         history: ['Execução recebida via CIA Campo Android'],
         client_operation_id: item.id,
-        offline_queued_at: item.createdAt
+        offline_queued_at: item.createdAt,
+        photo_category: item.category || 'Não categorizada'
       }
     });
 
@@ -617,8 +622,10 @@ async function syncQueueInternal(): Promise<{ sent: number; remaining: number }>
 
   const queue = (await readQueue()).filter((item) => item.userId === user.id);
   let sent = 0;
+  const blocked = new Set<string>();
 
   for (const item of queue) {
+    if (blocked.has(item.visitId)) continue;
     try {
       if (item.kind === 'checkin') await executeCheckIn(item, user.id);
       if (item.kind === 'evidence') await executeEvidence(item, user.id);
@@ -627,7 +634,7 @@ async function syncQueueInternal(): Promise<{ sent: number; remaining: number }>
       sent += 1;
     } catch (syncError) {
       console.warn('CIA Campo sync item failed', item.id, syncError);
-      break;
+      blocked.add(item.visitId);
     }
   }
 
