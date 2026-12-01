@@ -4,11 +4,18 @@ on:
     branches: [feat/cia-campo-android]
     paths:
       - '.github/workflows/cia-campo-test-download.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cia-campo-test-download.yml'
+concurrency:
+  group: cia-campo-test-download-20261201
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   publish:
-    if: github.repository == 'waggnerog/cia-console-online'
+    if: github.repository == 'waggnerog/cia-console-online' && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/cia-campo-android'))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -35,4 +42,5 @@ jobs:
           "$TOOLS/apksigner" verify --verbose CIA-Campo-Teste.apk
           "$TOOLS/aapt" dump badging CIA-Campo-Teste.apk | grep "^package: name='com.usecia.campo.preview'"
           printf '%s  CIA-Campo-Teste.apk\n' "$expected" > SHA256.txt
+          if gh release view cia-campo-teste-20261201 --repo waggnerog/cia-console-online --json assets --jq '.assets[].name' | grep -Fxq CIA-Campo-Teste.apk; then echo 'Test release already published'; exit 0; fi
           gh release create cia-campo-teste-20261201 --repo waggnerog/cia-console-online --target 55bdee42b38a47688e1a57d37ef02ccd4c3ab9ee --prerelease --title 'CIA Campo Teste - 01/12/2026' --notes 'APK de homologação Android. Não é a versão oficial Google Play. Use somente uma conta de teste.' CIA-Campo-Teste.apk SHA256.txt
