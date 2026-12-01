@@ -92,4 +92,5 @@ export type QueueItem =
       mimeType: string;
       originalFileName: string;
       capturedAt: string;
+      category?: string;
     };
