@@ -16,10 +16,13 @@ import {
   View
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Network from 'expo-network';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import {
   bootstrap,
+  dayKey,
+  evidencePath,
   checkIn,
   checkOut,
   isVisitComplete,
@@ -77,13 +80,14 @@ function formatDay() {
 }
 
 function evidenceCount(visit: Visit, taskId: string, queue: QueueItem[]) {
+  const paths = new Set(visit.evidences.map(e => e.storage_path));
   return (
     visit.evidences.filter((e) => e.photo_task_id === taskId).length +
     queue.filter(
       (q) =>
         q.kind === 'evidence' &&
         q.visitId === visit.id &&
-        q.taskId === taskId
+        q.taskId === taskId && q.workspaceId === visit.workspace_id && !paths.has(evidencePath(q))
     ).length
   );
 }
@@ -425,10 +429,12 @@ function VisitScreen({
   busy: boolean;
   onBack: () => void;
   onCheckIn: () => Promise<void>;
-  onPhoto: (taskId: string) => Promise<void>;
+  onPhoto: (taskId: string, category: string) => Promise<void>;
   onCheckOut: () => Promise<void>;
 }) {
   const complete = isVisitComplete(visit, queue);
+  const [photoTask, setPhotoTask] = useState<string | null>(null);
+  const categories = ['Ponto natural','Ponto extra','Ponta de gôndola','Ilha / display','Preço / promoção','Material de merchandising','Treinamento','Abordagem / venda','Estoque','Outro'];
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -529,7 +535,7 @@ function VisitScreen({
                     Boolean(visit.check_out_at) ||
                     Boolean(task.max_photos && count >= task.max_photos)
                   }
-                  onPress={() => onPhoto(task.id)}
+                  onPress={() => setPhotoTask(photoTask === task.id ? null : task.id)}
                   style={[
                     styles.photoButton,
                     (busy ||
@@ -547,10 +553,22 @@ function VisitScreen({
           })
         )}
 
+        {photoTask && visit.status === 'in_progress' && (
+          <View style={styles.categoryPanel}>
+            <Text style={styles.sectionTitle}>Qual o tipo de foto?</Text>
+            <Text style={styles.taskInstructions}>Escolha a categoria para abrir a câmera.</Text>
+            <View style={styles.categoryGrid}>
+              {categories.map(category => <Pressable key={category} accessibilityRole="button" disabled={busy} style={styles.categoryChip} onPress={() => { const taskId = photoTask; setPhotoTask(null); void onPhoto(taskId, category); }}><Text style={styles.categoryText}>{category}</Text></Pressable>)}
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => setPhotoTask(null)}><Text style={styles.logout}>Cancelar</Text></Pressable>
+          </View>
+        )}
+
         <View style={styles.checkoutArea}>
           <Text style={styles.checkoutTitle}>
-            {complete ? 'Visita pronta para concluir.' : 'Conclua as fotos obrigatórias.'}
+            {visit.status === 'completed' ? 'Visita concluída.' : visit.status === 'cancelled' ? 'Visita cancelada.' : complete ? 'Visita pronta para concluir.' : 'Conclua as fotos obrigatórias.'}
           </Text>
+          {visit.check_in_at && visit.check_out_at ? <Text style={styles.checkoutCopy}>Entrada: {formatTime(visit.check_in_at)} · Saída: {formatTime(visit.check_out_at)} · {Math.max(0, Math.floor((Date.parse(visit.check_out_at) - Date.parse(visit.check_in_at))/60000))} min em loja</Text> : null}
           <Text style={styles.checkoutCopy}>
             O check-out registra o encerramento da visita e a localização desse momento.
           </Text>
@@ -594,6 +612,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
+  const actionLock = useRef(false);
 
   const selectedVisit = useMemo(
     () => visits.find((v) => v.id === selectedVisitId) ?? null,
@@ -629,9 +648,13 @@ export default function App() {
 
   const loadFresh = useCallback(async () => {
     const data = await bootstrap();
+    const { data: { session: activeSession } } = await supabase.auth.getSession();
+    const awaitedUserId = activeSession?.user.id;
+    if (!awaitedUserId) throw new Error('Sessão expirada.');
     setMembership(data.membership);
     setEnvironments(data.environments);
-    setVisits(data.visits);
+    const pending = (await readQueue()).filter(item => item.workspaceId === data.membership.workspace_id && item.userId === (awaitedUserId));
+    setVisits(applyPendingVisitState(data.visits, pending));
     await saveCache(data.membership, data.visits);
     await refreshQueue();
   }, [refreshQueue, saveCache]);
@@ -645,7 +668,9 @@ export default function App() {
       const pending = (await readQueue()).filter((item) => item.userId === userId);
       setMembership(cached.membership);
       setEnvironments([cached.membership]);
-      setVisits(applyPendingVisitState(cached.visits, pending));
+      const today = dayKey(cached.membership.workspace?.settings?.timezone);
+      const current = applyPendingVisitState(cached.visits, pending).filter(v => v.scheduled_for === today || v.status === 'in_progress');
+      setVisits(current);
       setQueue(pending);
       return true;
     } catch {
@@ -671,7 +696,9 @@ export default function App() {
       await syncQueue().catch(() => ({ sent: 0, remaining: 0 }));
       await loadFresh();
     } catch (error) {
-      const usedCache = await loadCached(currentSession.user.id);
+      const network = await Network.getNetworkStateAsync().catch(() => null);
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const usedCache = activeSession?.user.id === currentSession.user.id && network != null && (network.isConnected === false || network.isInternetReachable === false) ? await loadCached(currentSession.user.id) : false;
       if (!usedCache) {
         Alert.alert('Não foi possível iniciar', error instanceof Error ? error.message : 'Tente novamente.');
       }
@@ -704,7 +731,7 @@ export default function App() {
     if (!session) return;
 
     const appListener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+      if (state === 'active' && !actionLock.current) {
         void (async () => {
           await syncQueue().catch(() => null);
           await loadFresh().catch(() => null);
@@ -715,8 +742,10 @@ export default function App() {
     const timer = setInterval(() => {
       void (async () => {
         try {
-          await syncQueue();
-          await refreshQueue();
+          if (actionLock.current) return;
+          const result = await syncQueue();
+          if (result.sent > 0) await loadFresh();
+          else await refreshQueue();
         } catch {
           // Cached work remains available; a revoked session is handled by Supabase auth.
         }
@@ -729,10 +758,7 @@ export default function App() {
     };
   }, [loadFresh, refreshQueue, session]);
 
-  useEffect(() => {
-    if (!membership) return;
-    void saveCache(membership, visits);
-  }, [membership, saveCache, visits]);
+  // Persist only server snapshots. Pending state is reconstructed from the durable queue.
 
   async function handleLogin(email: string, password: string) {
     setBusy(true);
@@ -823,7 +849,8 @@ export default function App() {
   }
 
   async function handleCheckIn() {
-    if (!selectedVisit || !session?.user) return;
+    if (!selectedVisit || !session?.user || actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     try {
       const result = await checkIn(selectedVisit, session.user.id);
@@ -841,15 +868,17 @@ export default function App() {
     } catch (error) {
       Alert.alert('Check-in não realizado', error instanceof Error ? error.message : 'Tente novamente.');
     } finally {
+      actionLock.current = false;
       setBusy(false);
     }
   }
 
-  async function handlePhoto(taskId: string) {
-    if (!selectedVisit) return;
+  async function handlePhoto(taskId: string, category: string) {
+    if (!selectedVisit || actionLock.current) return;
     const task = selectedVisit.tasks.find((t) => t.id === taskId);
     if (!task) return;
 
+    actionLock.current = true;
     setBusy(true);
     let media: Awaited<ReturnType<typeof captureEvidence>> = null;
     let acceptedForSync = false;
@@ -862,12 +891,13 @@ export default function App() {
         task,
         localUri: media.uri,
         mimeType: media.mimeType,
-        originalFileName: media.fileName
+        originalFileName: media.fileName,
+        category
       });
       acceptedForSync = true;
 
-      await refreshQueue();
-      if (!result.queued) await loadFresh();
+      await refreshQueue().catch(() => null);
+      if (!result.queued) await loadFresh().catch(() => null);
 
       Alert.alert(
         result.queued ? 'Foto salva no aparelho' : 'Foto enviada',
@@ -883,12 +913,14 @@ export default function App() {
       }
       Alert.alert('Não foi possível registrar a foto', error instanceof Error ? error.message : 'Tente novamente.');
     } finally {
+      actionLock.current = false;
       setBusy(false);
     }
   }
 
   async function handleCheckOut() {
-    if (!selectedVisit || !session?.user) return;
+    if (!selectedVisit || !session?.user || actionLock.current) return;
+    actionLock.current = true;
     setBusy(true);
     try {
       const result = await checkOut(selectedVisit, session.user.id);
@@ -896,8 +928,8 @@ export default function App() {
         status: 'completed',
         check_out_at: result.at
       });
-      await refreshQueue();
-      if (!result.queued) await loadFresh();
+      await refreshQueue().catch(() => null);
+      if (!result.queued) await loadFresh().catch(() => null);
 
       Alert.alert(
         result.queued ? 'Visita concluída no aparelho' : 'Visita concluída',
@@ -908,6 +940,7 @@ export default function App() {
     } catch (error) {
       Alert.alert('Não foi possível concluir', error instanceof Error ? error.message : 'Tente novamente.');
     } finally {
+      actionLock.current = false;
       setBusy(false);
     }
   }
@@ -971,6 +1004,10 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  categoryPanel: { padding: 16, backgroundColor: '#fff', borderRadius: 16, gap: 10, marginVertical: 10 },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  categoryChip: { paddingVertical: 12, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#edf2ff', minHeight: 44 },
+  categoryText: { color: '#2457f5', fontWeight: '600', fontSize: 13 },
   screen: { flex: 1, backgroundColor: colors.background },
   splash: {
     flex: 1,
