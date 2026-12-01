@@ -2,7 +2,7 @@ import type { ExpoConfig, ConfigContext } from 'expo/config';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
-  name: 'CIA Campo',
+  name: process.env.CIA_TEST_APK === '1' ? 'CIA Campo Teste' : 'CIA Campo',
   slug: 'cia',
   owner: 'waggnerogs-team',
   scheme: 'ciacampo',
@@ -12,7 +12,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'light',
   assetBundlePatterns: ['**/*'],
   android: {
-    package: 'com.usecia.campo',
+    package: process.env.CIA_TEST_APK === '1' ? 'com.usecia.campo.preview' : 'com.usecia.campo',
     versionCode: 1,
     allowBackup: false,
     adaptiveIcon: {
