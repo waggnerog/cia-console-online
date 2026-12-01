@@ -22,7 +22,7 @@ const allowed = new Set([
 ]);
 
 const internalReceiverPermission =
-  'com.usecia.campo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION';
+  (process.env.CIA_TEST_APK === '1' ? 'com.usecia.campo.preview' : 'com.usecia.campo') + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION';
 
 const unexpected = permissions.filter(
   (permission) =>
