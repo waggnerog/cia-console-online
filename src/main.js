@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
+import { mountVisits } from './modules/visitas.js';
 
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://naaqdwjtastjnckizfqd.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_YzXtLMPE--5I7yvxkOgikQ_eYZ13h4V';
@@ -27,7 +28,7 @@ const makeRows=()=>seed.map((r,i)=>({id:'ev-'+(i+1),client:'Amazon',operation:'E
 const saved=localStorage.getItem('cia-evidencias-demo');
 const DEV_DEMO=import.meta.env.DEV&&new URLSearchParams(location.search).get('demo')==='1';
 const initialRows=DEV_DEMO?(saved?JSON.parse(saved):makeRows()):[];
-const state={rows:initialRows,selected:null,queue:'pending',search:'',source:'all',network:'all',zoom:1,rotation:0,mobile:'queue',membership:null,environments:[],user:null,workspace:{name:'Principal',settings:{timezone:'America/Sao_Paulo'}},services:{bko_enabled:false,field_enabled:false},subscription:null,subscriptionExpired:false,imports:[],masterImports:[],people:[],assignments:[],assignmentMap:new Map(),users:[],usage:null,publicPlans:[],commercial:[],supportRequests:[],fieldVisits:[],fieldTasks:new Map(),fieldEvidences:[]};
+const state={rows:initialRows,selected:null,queue:'pending',search:'',source:'all',network:'all',category:'all',zoom:1,rotation:0,mobile:'queue',membership:null,environments:[],user:null,workspace:{name:'Principal',settings:{timezone:'America/Sao_Paulo'}},services:{bko_enabled:false,field_enabled:false},subscription:null,subscriptionExpired:false,imports:[],masterImports:[],people:[],assignments:[],assignmentMap:new Map(),users:[],usage:null,publicPlans:[],commercial:[],supportRequests:[],fieldVisits:[],fieldTasks:new Map(),fieldEvidences:[]};
 state.selected=(state.rows.find(x=>x.status==='pending')||state.rows[0]||{}).id||null;
 const app=document.getElementById('app'), toastRoot=document.getElementById('toastRoot');
 let sessionGuardTimer=null;
@@ -60,7 +61,8 @@ async function logoutUser(){
   renderPublic();
 }
 function toast(msg,bad){const el=document.createElement('div');el.className='toast'+(bad?' bad':'');el.textContent=msg;toastRoot.append(el);setTimeout(()=>el.remove(),2400)}
-function list(){let a=state.rows.slice();if(state.queue!=='all')a=a.filter(x=>x.status===state.queue);if(state.search){const q=state.search.toLowerCase();a=a.filter(x=>[x.store,x.task,x.promoter,x.network].some(v=>String(v||'').toLowerCase().includes(q)))}if(state.source!=='all')a=a.filter(x=>x.source===state.source);if(state.network!=='all')a=a.filter(x=>x.network===state.network);return a}
+function photoCategory(x){return String(x?._metadata?.photo_category||'Não categorizada')}
+function list(){let a=state.rows.slice();if(state.queue!=='all')a=a.filter(x=>x.status===state.queue);if(state.search){const q=state.search.toLowerCase();a=a.filter(x=>[x.store,x.task,x.promoter,x.network,photoCategory(x),x.region,x.code].some(v=>String(v||'').toLowerCase().includes(q)))}if(state.source!=='all')a=a.filter(x=>x.source===state.source);if(state.network!=='all')a=a.filter(x=>x.network===state.network);if(state.category!=='all')a=a.filter(x=>photoCategory(x)===state.category);return a}
 function metrics(){const c=s=>state.rows.filter(x=>x.status===s).length;return {all:state.rows.length,pending:c('pending'),approved:c('approved'),adjust:c('adjustment_requested'),rejected:c('rejected')}}
 function qcard(x){
   return '<button class="qcard '+(x.id===state.selected?'selected':'')+'" data-id="'+x.id+'"><img src="'+x.image_url+'" alt=""><span><b>'+esc(x.store)+'</b><small>'+esc(x.task)+'</small><em>'+esc(x.promoter)+' · '+time(x.captured_at)+'</em><i>'+(x.source==='mobile_app'?'CIA Campo':'CSV')+'</i></span><strong class="queue-status '+x.status+'">'+statusLabel[x.status]+'</strong></button>';
@@ -74,7 +76,7 @@ function viewer(x){
 function analysis(x){
   return '<div class="analysis-scroll"><div class="analysis-title"><div><small>CONTEXTO DA EXECUÇÃO</small><b>Informações para decidir com segurança</b></div><span class="pill '+x.status+'">'+statusLabel[x.status]+'</span></div>'+
   '<section class="context-identity"><div class="context-eyebrow">LOJA</div><div class="store-identity"><div><b>'+esc(x.store)+'</b><span>'+esc(x.network)+' · '+esc(x.region||'—')+'</span></div><code>'+esc(x.code||'—')+'</code></div></section>'+
-  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>Cliente</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>Capturada em</span><b>'+date(x.captured_at)+' · '+time(x.captured_at)+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':'Importação CSV')+'</b></div></div></section>'+
+  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>Categoria da foto</span><b>'+esc(photoCategory(x))+'</b></div><div><span>Cliente</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>Capturada em</span><b>'+date(x.captured_at)+' · '+time(x.captured_at)+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':'Importação CSV')+'</b></div></div></section>'+
   '<section class="context-group"><h3>Equipe responsável</h3><div class="people-list"><div><span class="person-avatar">P</span><div><span>Promotor</span><b>'+esc(x.promoter)+'</b><small>'+(contactPhone(x.promoterContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div><div><span class="person-avatar">S</span><div><span>Supervisor</span><b>'+esc(x.supervisor)+'</b><small>'+(contactPhone(x.supervisorContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div></div></section>'+
   '<details class="history-card"><summary>Histórico da execução <span>'+x.history.length+'</span></summary><ol>'+x.history.slice().reverse().map(h=>'<li>'+esc(h)+'</li>').join('')+'</ol></details></div>';
 }
@@ -412,7 +414,7 @@ async function switchEnvironment(workspaceId){
   const next=state.environments.find(x=>x.workspace_id===workspaceId);
   if(!next)return;
   state.membership=next;localStorage.setItem('cia-active-environment',workspaceId);
-  state.rows=[];state.selected=null;state.fieldVisits=[];state.fieldTasks=new Map();state.fieldEvidences=[];
+  state.rows=[];state.selected=null;state.category='all';state.fieldVisits=[];state.fieldTasks=new Map();state.fieldEvidences=[];
   await loadWorkspaceContext();await loadCloudRows();render();
 }
 async function loadWorkspaceContext(){
@@ -553,6 +555,7 @@ const roleLabel={owner:'Proprietário CIA',admin:'Admin',bko:'BKO',supervisor:'S
 function hasRole(...roles){return roles.includes(state.membership?.role)}
 function canViewExecution(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canAnalyze(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst')}
+function canViewVisits(){return !!state.services?.field_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canReport(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst','supervisor','viewer')}
 function canSettings(){return hasRole('owner','admin','bko','analyst')}
 function canMaster(){return hasRole('owner','admin')}
@@ -562,7 +565,7 @@ function canUseCsv(){return state.services?.bko_enabled&&hasRole('owner','admin'
 function canUseField(){return state.services?.field_enabled&&hasRole('promoter','field')}
 function routeName(){
   const route=(location.hash||'#execucao').replace('#','');
-  return ['execucao','relatorios','configuracoes','perfil','campo','ambientes','suporte-admin'].includes(route)?route:'execucao';
+  return ['execucao','visitas','relatorios','configuracoes','perfil','campo','ambientes','suporte-admin'].includes(route)?route:'execucao';
 }
 function initials(name){
   return String(name||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()||'').join('')||'U';
@@ -570,7 +573,7 @@ function initials(name){
 function appHeader(active){
   const display=state.membership?.display_name||state.user?.email?.split('@')[0]||'Usuário';
   const envOptions=state.environments.map(e=>'<option value="'+e.workspace_id+'" '+(e.workspace_id===state.membership?.workspace_id?'selected':'')+'>'+esc(e.workspace_name)+'</option>').join('');
-  const nav=(canViewExecution()?'<button data-route="execucao" class="'+(active==='execucao'?'active':'')+'">Execução</button>':'')+(canReport()?'<button data-route="relatorios" class="'+(active==='relatorios'?'active':'')+'">Relatórios</button>':'')+(canSettings()?'<button data-route="configuracoes" class="'+(active==='configuracoes'?'active':'')+'">Configurações</button>':'')+(canManageEnvironments()?'<button data-route="ambientes" class="'+(active==='ambientes'?'active':'')+'">Ambientes</button><button data-route="suporte-admin" class="'+(active==='suporte-admin'?'active':'')+'">Suporte</button>':'');
+  const nav=(canViewExecution()?'<button data-route="execucao" class="'+(active==='execucao'?'active':'')+'">Execução</button>':'')+(canViewVisits()?'<button data-route="visitas" class="'+(active==='visitas'?'active':'')+'">Visitas</button>':'')+(canReport()?'<button data-route="relatorios" class="'+(active==='relatorios'?'active':'')+'">Relatórios</button>':'')+(canSettings()?'<button data-route="configuracoes" class="'+(active==='configuracoes'?'active':'')+'">Configurações</button>':'')+(canManageEnvironments()?'<button data-route="ambientes" class="'+(active==='ambientes'?'active':'')+'">Ambientes</button><button data-route="suporte-admin" class="'+(active==='suporte-admin'?'active':'')+'">Suporte</button>':'');
   return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>AMBIENTE</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions"><button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><button data-route="perfil" class="avatar avatar-btn" title="Perfil">'+initials(display)+'</button><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
 }
 function bindGlobalNav(){
@@ -625,7 +628,7 @@ function review(){
   const x=current(),a=list();
   app.innerHTML='<div class="shell execution-shell">'+appHeader('execucao')+
   '<section class="metrics"><div title="Total de execuções recebidas no período"><span><small>Execuções</small><em>Total no período</em></span><b>'+k.all+'</b></div><div title="Execuções que ainda precisam de decisão"><span><small>A analisar</small><em>Aguardam decisão</em></span><b>'+k.pending+'</b></div><div title="Execuções validadas como corretas"><span><small>Aprovadas</small><em>Execução validada</em></span><b>'+k.approved+'</b></div><div title="Execuções devolvidas ao campo para correção"><span><small>Com ajuste</small><em>Retorno ao campo</em></span><b>'+k.adjust+'</b></div><div title="Execuções não aceitas"><span><small>Reprovadas</small><em>Não aceitas</em></span><b>'+k.rejected+'</b></div><div title="Percentual de execuções aprovadas"><span><small>Taxa de aprovação</small><em>Aprovadas ÷ total</em></span><b>'+(k.all?Math.round(k.approved/k.all*100):0)+'%</b></div></section>'+
-  '<section class="filters execution-toolbar"><div class="filter-context"><b>'+esc(ctx.client)+' · '+esc(ctx.operation)+'</b><span>'+esc(ctx.period)+'</span></div><input id="search" value="'+esc(state.search)+'" placeholder="Buscar loja, tarefa ou promotor"><select id="networkFilter"><option value="all">Todas as redes</option>'+nets.map(n=>'<option '+(state.network===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select><select id="sourceFilter"><option value="all">Todas as origens</option><option value="mobile_app" '+(state.source==='mobile_app'?'selected':'')+'>CIA Campo</option><option value="csv_import" '+(state.source==='csv_import'?'selected':'')+'>Importação CSV</option></select></section>'+
+  '<section class="filters execution-toolbar"><div class="filter-context"><b>'+esc(ctx.client)+' · '+esc(ctx.operation)+'</b><span>'+esc(ctx.period)+'</span></div><input id="search" value="'+esc(state.search)+'" placeholder="Buscar loja, promotor ou categoria"><select id="networkFilter"><option value="all">Todas as redes</option>'+nets.map(n=>'<option '+(state.network===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select><select id="categoryFilter"><option value="all">Todas as categorias</option>'+[...new Set(state.rows.map(photoCategory))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(c=>'<option value="'+esc(c)+'" '+(state.category===c?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select><select id="sourceFilter"><option value="all">Todas as origens</option><option value="mobile_app" '+(state.source==='mobile_app'?'selected':'')+'>CIA Campo</option><option value="csv_import" '+(state.source==='csv_import'?'selected':'')+'>Importação CSV</option></select></section>'+
   '<main class="workspace execution-workspace"><aside class="queue pane '+(state.mobile==='queue'?'active':'')+'"><div class="pane-title"><span>1 · FILA</span><b>O que precisa da sua atenção</b><small>Selecione uma execução para abrir a foto.</small></div><div class="queue-guide"><b>Fila de trabalho</b><span><i class="guide-dot pending"></i><strong>Pendentes</strong> ainda não foram analisadas.</span><span><i class="guide-dot resubmitted"></i><strong>Reenviadas</strong> voltaram após um ajuste.</span></div><div class="tabs"><button data-q="pending" class="'+(state.queue==='pending'?'active':'')+'">Pendentes <b>'+pendingCount+'</b></button><button data-q="resubmitted" class="'+(state.queue==='resubmitted'?'active':'')+'">Reenviadas <b>'+resubmittedCount+'</b></button><button data-q="all" class="'+(state.queue==='all'?'active':'')+'">Todas <b>'+state.rows.length+'</b></button></div><div class="queue-list">'+(a.map(qcard).join('')||'<div class="empty">Nenhuma execução neste filtro.</div>')+'</div></aside><section class="viewer pane '+(state.mobile==='viewer'?'active':'')+'">'+viewer(x)+'</section><aside class="analysis pane '+(state.mobile==='analysis'?'active':'')+'">'+analysis(x)+'</aside></main>'+
   '<nav class="mobile-nav"><button data-tab="queue" class="'+(state.mobile==='queue'?'active':'')+'">1 · Fila</button><button data-tab="viewer" class="'+(state.mobile==='viewer'?'active':'')+'">2 · Execução</button><button data-tab="analysis" class="'+(state.mobile==='analysis'?'active':'')+'">3 · Contexto</button></nav></div>';
   bindGlobalNav();bindReview();
@@ -636,6 +639,7 @@ function bindReview(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.mobile=b.dataset.tab;render()});
   document.getElementById('search').oninput=e=>{state.search=e.target.value;render();setTimeout(()=>{const i=document.getElementById('search');i?.focus();i?.setSelectionRange(i.value.length,i.value.length)},0)};
   document.getElementById('networkFilter').onchange=e=>{state.network=e.target.value;render()};
+  document.getElementById('categoryFilter').onchange=e=>{state.category=e.target.value;render()};
   document.getElementById('sourceFilter').onchange=e=>{state.source=e.target.value;render()};
   document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>decision(b.dataset.action));
   document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>navigate(+b.dataset.nav));
@@ -1368,6 +1372,7 @@ function render(){
   document.querySelector('.back-to-top')?.remove();
   const route=routeName();
   if(route==='campo'){if(canUseField()){field();return}accessDenied('CIA Campo indisponível','Seu usuário ou este Ambiente não possui acesso ao serviço CIA Campo.');return}
+  if(route==='visitas'){if(!canViewVisits()){accessDenied('Visitas indisponíveis','Este Ambiente precisa do CIA Campo e de um perfil de acompanhamento.');return}app.innerHTML='<div class="page-shell">'+appHeader('visitas')+'<main class="cia-visits" id="ciaVisits"></main></div>';bindGlobalNav();mountVisits(document.getElementById('ciaVisits'),{supabase,workspaceId:state.membership.workspace_id,today:fieldDayKey(),timezone:state.workspace?.settings?.timezone||'America/Sao_Paulo',modal});return}
   if(route==='relatorios'){if(canReport()){reports();return}routeName();accessDenied('Relatórios indisponíveis','Sua função não possui acesso aos relatórios deste Ambiente.');return}
   if(route==='configuracoes'){if(canSettings()){settings();return}accessDenied('Configurações indisponíveis','Sua função não administra configurações deste Ambiente.');return}
   if(route==='perfil'){profile();return}
