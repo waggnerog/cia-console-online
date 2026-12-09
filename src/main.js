@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { openPptxImport } from './lib/pptxImport.js';
-import { modelsFor,requireModel } from './lib/importModels.js';
+import { modelsFor,requireModel,legacySourceDay,possibleLegacyConflict } from './lib/importModels.js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
 
@@ -776,7 +776,7 @@ async function importCsvToSupabase(rows,map,fileName){
   if(!valid.length)throw new Error('Nenhuma loja do CSV foi encontrada no Cadastro Mestre. Atualize o Cadastro Mestre antes de importar execuções.');
   // Legacy links have no byte hash. Do not import on top of a possible PPTX record.
   const ids=[...new Set(valid.map(x=>x.store.id))];
-  for(let j=0;j<ids.length;j+=100){const group=ids.slice(j,j+100);for(let i=0;;i+=500){const {data:previous,error}=await supabase.from('evidences').select('id,store_id,metadata').eq('workspace_id',workspaceId).in('store_id',group).eq('metadata->>source_format','pptx').order('id').range(i,i+499);if(error)throw error;for(const prior of previous||[]){if(valid.some(x=>x.store.id===prior.store_id))throw new Error('Conciliação entre modelos necessária: há fotos PPTX neste PDV. O CSV não contém hash de imagem para provar que são registros distintos. Nenhuma foto deste CSV foi gravada.')}if((previous||[]).length<500)break}}
+  for(let j=0;j<ids.length;j+=100){const group=ids.slice(j,j+100);for(let i=0;;i+=500){const {data:previous,error}=await supabase.from('evidences').select('id,store_id,metadata').eq('workspace_id',workspaceId).in('store_id',group).eq('metadata->>source_format','pptx').order('id').range(i,i+499);if(error)throw error;for(const prior of previous||[]){if(valid.some(x=>x.store.id===prior.store_id&&possibleLegacyConflict(map.date?x.row[map.date]:null,prior)))throw new Error('Conciliação entre modelos necessária: há fotos PPTX neste PDV. O CSV não contém hash de imagem para provar que são registros distintos. Nenhuma foto deste CSV foi gravada.')}if((previous||[]).length<500)break}}
 
   let {data:ops,error:opReadErr}=await supabase.from('operations').select('id,name').eq('workspace_id',workspaceId).eq('active',true).limit(1);
   if(opReadErr)throw opReadErr;
@@ -821,7 +821,7 @@ async function importCsvToSupabase(rows,map,fileName){
       metadata:{
         promoter:assignment?.promoter?.full_name||(map.promoter?r[map.promoter]||'—':'—'),
         supervisor:assignment?.supervisor?.full_name||(map.supervisor?r[map.supervisor]||'—':'—'),
-        network:store.network||'—',region:store.region||'—',source_format:'csv',source_model:'csv-links-v1',csv_row:r.__row
+        network:store.network||'—',region:store.region||'—',source_format:'csv',source_model:'csv-links-v1',source_local_day:legacySourceDay(rawDate),source_date:rawDate||null,csv_row:r.__row
       }
     }
   });
