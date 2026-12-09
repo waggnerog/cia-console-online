@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {modelsFor,requireModel,validateEmbeddedReport,possibleCrossFormatConflicts,legacySourceDay,possibleLegacyConflict} from '../src/lib/importModels.js';
+import {isPptxPilot,PPTX_PILOT_WORKSPACE,modelsFor,requireModel,validateEmbeddedReport,possibleCrossFormatConflicts,legacySourceDay,possibleLegacyConflict} from '../src/lib/importModels.js';
 import {preflightPptx,persistPptx} from '../src/lib/pptxImport.js';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
@@ -110,3 +110,5 @@ test('simulated cross-format conflict: no new evidence or import history on ambi
  f.db.evidences[0].metadata.source_local_day='2026-12-09';
  assert.deepEqual(await persistPptx(a),{imported:2,duplicates:0});
 });
+
+test('pilot stays isolated from all other workspaces',()=>{assert.equal(isPptxPilot(PPTX_PILOT_WORKSPACE),true);assert.equal(isPptxPilot('customer-workspace'),false);assert.equal(isPptxPilot(undefined),false);const f=fixture(1);f.rows[0].code='TESTE-001';assert.equal(validateEmbeddedReport(f).rows.length,1);});
