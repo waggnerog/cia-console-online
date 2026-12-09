@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { openPptxImport } from './lib/pptxImport.js';
-import { modelsFor,requireModel,legacySourceDay,possibleLegacyConflict } from './lib/importModels.js';
+import { modelsFor,requireModel,legacySourceDay,possibleLegacyConflict,isPptxPilot } from './lib/importModels.js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
 
@@ -865,7 +865,7 @@ function openImport(){
   }
   function draw(){
     const b=r.querySelector('#importBody');
-    if(step===1)b.innerHTML='<div class="stepper"><b>1 · Escolha o modelo</b> → 2 · Mapeamento → 3 · Validação → 4 · Importar</div>'+modelsFor(state.membership?.role,{includePlanned:true}).map(m=>'<div class="drop"><h3>'+esc(m.label)+'</h3><p>'+esc(m.description)+'</p>'+(m.id==='csv-links-v1'?'<input id="csv" type="file" accept="'+esc(m.accept)+'"><button id="choose">Selecionar CSV</button>':m.id==='involves-pptx-v1'?'<button id="pptxChoose">Selecionar PPTX</button>':'<button disabled>Em homologação</button>')+'</div>').join('');
+    if(step===1)b.innerHTML='<div class="stepper"><b>1 · Escolha o modelo</b> → 2 · Mapeamento → 3 · Validação → 4 · Importar</div>'+modelsFor(state.membership?.role,{includePlanned:true}).map(m=>'<div class="drop"><h3>'+esc(m.label)+'</h3><p>'+esc(m.description)+'</p>'+(m.id==='csv-links-v1'?'<input id="csv" type="file" accept="'+esc(m.accept)+'"><button id="choose">Selecionar CSV</button>':m.id==='involves-pptx-v1'&&isPptxPilot(state.membership?.workspace_id)?'<button id="pptxChoose">Selecionar PPTX · ambiente de teste</button>':'<button disabled>Em homologação</button>')+'</div>').join('');
     if(step===2)b.innerHTML='<div class="stepper">✓ Upload → <b>2 · Mapeamento</b> → 3 · Validação → 4 · Importar</div><p><b>'+esc(fileName)+'</b> · '+rows.length+' linhas</p><div class="mapping-form">'+selectField('store','Loja',true)+selectField('code','Código da loja')+selectField('promoter','Promotor')+selectField('supervisor','Supervisor')+selectField('phone','WhatsApp do supervisor')+selectField('date','Data da visita')+selectField('task','Tarefa')+selectField('url','Link da foto',true)+selectField('network','Rede')+selectField('region','Região')+'</div><button id="next" class="primary wide">Validar arquivo</button>';
     if(step===3){const v=validateRows();b.innerHTML='<div class="stepper">✓ Upload → ✓ Mapeamento → <b>3 · Validação</b> → 4 · Importar</div><div class="validation"><div><b>'+v.valid+'</b><span>Linhas válidas</span></div><div><b>'+v.duplicates+'</b><span>Possíveis duplicidades</span></div><div><b>'+v.missing+'</b><span>Campos obrigatórios ausentes</span></div><div><b>'+v.badUrl+'</b><span>URLs inválidas</span></div></div><button id="next" class="primary wide" '+(!map.store||!map.url||!v.valid?'disabled':'')+'>Importar '+v.valid+' execuções</button>'}
     if(step===4)b.innerHTML='<div class="success"><div>✓</div><h3>Importação concluída</h3><p id="importResult">Processando...</p><button data-close class="primary">Ir para a fila</button></div>';
