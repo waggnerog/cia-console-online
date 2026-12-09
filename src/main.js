@@ -87,8 +87,8 @@ async function loadPublicPlans(){
 }
 function money(cents){return new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}).format((Number(cents)||0)/100)}
 function publicRoute(){
-  const route=(location.hash||'#inicio').replace('#','').split('?')[0];
-  return ['inicio','login','contratar','faq','suporte','quem-somos','seguranca','termos','privacidade','cookies','assinatura'].includes(route)?route:'inicio';
+  const route=(location.hash||'#login').replace('#','').split('?')[0];
+  return ['inicio','login','contratar','faq','suporte','quem-somos','seguranca','termos','privacidade','cookies','assinatura'].includes(route)?route:'login';
 }
 function publicHeader(active='inicio'){
   return '<header class="public-header"><button class="public-brand" data-public-route="inicio" aria-label="CIA início"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></button><nav><button data-home-section="produto">Produto</button><button data-home-section="demonstracao">Demonstração</button><button data-home-section="para-quem">Para quem</button><button data-home-section="servicos">Planos</button><button data-home-section="faq-resumo">FAQ</button></nav><div class="public-actions"><button data-public-route="login" class="public-login-btn">Fazer login</button><button data-public-route="contratar" class="public-primary-btn">Começar avaliação</button></div></header>';
@@ -529,7 +529,7 @@ function startSessionHeartbeat(){
 async function start(){
   if(!supabase){renderPublic();return}
   const {data:{session}}=await supabase.auth.getSession();
-  if(!session){await loadPublicPlans();renderPublic();return}
+  if(!session){if(publicRoute()==='login'){renderPublic();return}await loadPublicPlans();renderPublic();return}
   try{
     const allowed=await enforceSingleSession();
     if(!allowed)return;
@@ -537,9 +537,6 @@ async function start(){
     state.membership=await ensureWorkspace();
     await loadWorkspaceContext();
     await loadCloudRows();
-    const welcome=new URLSearchParams(location.search).get('welcome')==='1';
-    if(welcome&&hasRole('admin')){welcomeOnboarding();return}
-    if(canUseField()&&!canViewExecution())location.hash='campo';
     render();
   }catch(err){
     if(String(err?.message||'').toLowerCase().includes('permission denied')){
@@ -561,8 +558,7 @@ function canManageEnvironments(){return hasRole('owner')}
 function canUseCsv(){return state.services?.bko_enabled&&hasRole('owner','admin','bko','analyst')}
 function canUseField(){return state.services?.field_enabled&&hasRole('promoter','field')}
 function routeName(){
-  const route=(location.hash||'#execucao').replace('#','');
-  return ['execucao','relatorios','configuracoes','perfil','campo','ambientes','suporte-admin'].includes(route)?route:'execucao';
+  return 'execucao';
 }
 function initials(name){
   return String(name||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]?.toUpperCase()||'').join('')||'U';
@@ -570,12 +566,13 @@ function initials(name){
 function appHeader(active){
   const display=state.membership?.display_name||state.user?.email?.split('@')[0]||'Usuário';
   const envOptions=state.environments.map(e=>'<option value="'+e.workspace_id+'" '+(e.workspace_id===state.membership?.workspace_id?'selected':'')+'>'+esc(e.workspace_name)+'</option>').join('');
-  const nav=(canViewExecution()?'<button data-route="execucao" class="'+(active==='execucao'?'active':'')+'">Execução</button>':'')+(canReport()?'<button data-route="relatorios" class="'+(active==='relatorios'?'active':'')+'">Relatórios</button>':'')+(canSettings()?'<button data-route="configuracoes" class="'+(active==='configuracoes'?'active':'')+'">Configurações</button>':'')+(canManageEnvironments()?'<button data-route="ambientes" class="'+(active==='ambientes'?'active':'')+'">Ambientes</button><button data-route="suporte-admin" class="'+(active==='suporte-admin'?'active':'')+'">Suporte</button>':'');
-  return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>AMBIENTE</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions"><button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><button data-route="perfil" class="avatar avatar-btn" title="Perfil">'+initials(display)+'</button><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
+  const nav=canViewExecution()?'<button data-route="execucao" class="active">Fotos</button>':'';
+  return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>AMBIENTE</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions">'+(canUseCsv()?'<button id="photosImportBtn" class="btn ghost">Importar CSV</button>':'')+'<button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><span class="avatar" title="'+esc(display)+'">'+initials(display)+'</span><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
 }
 function bindGlobalNav(){
   document.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>{location.hash=b.dataset.route});
   document.getElementById('helpBtn')?.addEventListener('click',openHelp);
+  document.getElementById('photosImportBtn')?.addEventListener('click',openImport);
   document.getElementById('globalLogoutBtn')?.addEventListener('click',logoutUser);
   document.getElementById('environmentSwitch')?.addEventListener('change',e=>switchEnvironment(e.target.value));
 }
@@ -617,7 +614,7 @@ function review(){
     app.innerHTML='<div class="shell execution-shell">'+appHeader('execucao')+
       '<section class="metrics"><div><span><small>Execuções</small><em>Total no período</em></span><b>0</b></div><div><span><small>A analisar</small><em>Aguardam decisão</em></span><b>0</b></div><div><span><small>Aprovadas</small><em>Execução validada</em></span><b>0</b></div><div><span><small>Com ajuste</small><em>Retorno ao campo</em></span><b>0</b></div><div><span><small>Reprovadas</small><em>Não aceitas</em></span><b>0</b></div><div><span><small>Taxa de aprovação</small><em>Aprovadas ÷ total</em></span><b>0%</b></div></section>'+
       '<section class="filters execution-toolbar"><div class="filter-context"><b>'+esc(state.workspace?.name||'Ambiente')+'</b><span>Nenhuma execução recebida</span></div></section>'+
-      '<main class="execution-empty"><div class="empty-mark">01</div><span>EXECUÇÃO</span><h1>Pronto para receber a primeira execução.</h1><p>Este Ambiente ainda não possui fotos. Use o CIA Campo ou importe um CSV com links de imagens para começar a análise.</p><div class="empty-actions">'+(canUseCsv()?'<button id="emptyImportBtn" class="btn primary">Importar CSV</button>':'')+(canSettings()?'<button data-route="configuracoes" class="btn ghost">Configurar Ambiente</button>':'')+'</div></main></div>';
+      '<main class="execution-empty"><div class="empty-mark">01</div><span>EXECUÇÃO</span><h1>Pronto para receber a primeira execução.</h1><p>Este Ambiente ainda não possui fotos. Use o CIA Campo ou importe um CSV com links de imagens para começar a análise.</p><div class="empty-actions">'+(canUseCsv()?'<button id="emptyImportBtn" class="btn primary">Importar CSV</button>':'')+''+'</div></main></div>';
     bindGlobalNav();
     document.getElementById('emptyImportBtn')?.addEventListener('click',openImport);
     return;
@@ -1361,22 +1358,15 @@ async function openFieldVisit(visitId){
   draw();
 }
 function accessDenied(title,message){
-  app.innerHTML='<div class="page-shell">'+appHeader('')+'<main class="page-main"><div class="access-denied"><b>'+esc(title)+'</b><span>'+esc(message)+'</span><button data-route="perfil" class="btn ghost">Ver meu perfil</button></div></main></div>';bindGlobalNav();
+  app.innerHTML='<div class="page-shell">'+appHeader('')+'<main class="page-main"><div class="access-denied"><b>'+esc(title)+'</b><span>'+esc(message)+'</span><button data-route="execucao" class="btn ghost">Voltar às fotos</button></div></main></div>';bindGlobalNav();
 }
+// Temporary BKO photos-only mode. Other modules remain in source for restoration.
 function render(){
   document.body.classList.remove('public-mode');
   document.querySelector('.back-to-top')?.remove();
-  const route=routeName();
-  if(route==='campo'){if(canUseField()){field();return}accessDenied('CIA Campo indisponível','Seu usuário ou este Ambiente não possui acesso ao serviço CIA Campo.');return}
-  if(route==='relatorios'){if(canReport()){reports();return}routeName();accessDenied('Relatórios indisponíveis','Sua função não possui acesso aos relatórios deste Ambiente.');return}
-  if(route==='configuracoes'){if(canSettings()){settings();return}accessDenied('Configurações indisponíveis','Sua função não administra configurações deste Ambiente.');return}
-  if(route==='perfil'){profile();return}
-  if(route==='ambientes'){if(canManageEnvironments()){commercialPage();return}accessDenied('Ambientes indisponíveis','Apenas o proprietário da plataforma pode acessar esta área.');return}
-  if(route==='suporte-admin'){if(canManageEnvironments()){supportAdminPage();return}accessDenied('Suporte indisponível','Apenas o proprietário da plataforma pode acessar esta área.');return}
+  if(location.hash!=='#execucao')history.replaceState({},'',location.pathname+location.search+'#execucao');
   if(canViewExecution()){review();return}
-  if(canUseField()){location.hash='campo';return}
-  if(canSettings()){location.hash='configuracoes';return}
-  accessDenied('Sem módulo disponível','Verifique os serviços contratados e a função atribuída ao seu usuário.');
+  accessDenied('Visualizador indisponível','Seu usuário ou Ambiente não possui acesso ao visualizador de fotos.');
 }
 window.addEventListener('hashchange',()=>{
   const publicAnchor=(location.hash||'').replace('#','');
