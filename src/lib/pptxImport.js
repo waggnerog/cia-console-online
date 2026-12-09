@@ -46,7 +46,7 @@ export async function preflightPptx(supabase,workspace,workspaceName,report){
 }
 async function verifyCrossFormat(supabase,workspace,rows,offset){
  const other=[];
- for(const group of batches([...new Set(rows.map(r=>r.storeId))]))other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata').eq('workspace_id',workspace).in('store_id',group).order('id').range(a,b)));
+ for(const group of batches([...new Set(rows.map(r=>r.storeId))]))other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata,source').eq('workspace_id',workspace).in('store_id',group).order('id').range(a,b)));
  const issues=[];
  for(const row of rows){const possible=possibleCrossFormatConflicts(row,other,offset);if(possible.length)issues.push('Slide '+row.slide+' (PDV '+row.code+'): '+possible.length+' registro(s) possivelmente duplicado(s).')}
  if(issues.length)fail('Conciliação entre formatos necessária antes de importar. '+issues.join(' '));
