@@ -1,4 +1,6 @@
 import {parseInvolvesPptx} from './involvesPptx.js';
+import {requireModel,validateEmbeddedReport,possibleCrossFormatConflicts} from './importModels.js';
+const MODEL='involves-pptx-v1';
 
 const normalize=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,12 +17,13 @@ async function paged(query){
 }
 function exactMatches(xs,key,value){return xs.filter(x=>normalize(x[key])===normalize(value))}
 async function existingById(supabase,workspace,ids){
- const out=new Map();for(const group of batches(ids))for(const e of must(await supabase.from('evidences').select('id,store_id,storage_path,metadata,captured_at').eq('workspace_id',workspace).in('id',group)))out.set(e.id,e);return out;
+ const out=new Map();for(const group of batches(ids))for(const e of must(await supabase.from('evidences').select('id,store_id,promoter_id,operation_id,import_id,storage_path,metadata,captured_at').eq('workspace_id',workspace).in('id',group)))out.set(e.id,e);return out;
 }
-function verifyExisting(row,e,offset){
- if(e.store_id!==row.storeId||e.storage_path!==row.path||e.metadata?.pptx_fingerprint!==row.fingerprint||e.metadata?.image_sha256!==row.imageHash||Date.parse(e.captured_at)!==Date.parse(row.localDate+offset))fail('Registro existente conflitante no slide '+row.slide+'.');
+function verifyExisting(row,e,offset,operationId){
+ if(!e||e.store_id!==row.storeId||e.promoter_id!==row.promoterId||e.operation_id!==operationId||e.storage_path!==row.path||e.metadata?.pptx_fingerprint!==row.fingerprint||e.metadata?.image_sha256!==row.imageHash||Date.parse(e.captured_at)!==Date.parse(row.localDate+offset))fail('Registro existente conflitante no slide '+row.slide+'.');
 }
 export async function preflightPptx(supabase,workspace,workspaceName,report){
+ validateEmbeddedReport(report);
  if(normalize(report.environment)!==normalize(workspaceName))fail('Ambiente do relatório ('+report.environment+') diferente do ambiente selecionado ('+workspaceName+').');
  const codes=[...new Set(report.rows.map(r=>r.code))],stores=[];
  for(const group of batches(codes))stores.push(...must(await supabase.from('stores').select('id,code,name,network,region').eq('workspace_id',workspace).eq('active',true).in('code',group)));
@@ -41,6 +44,13 @@ export async function preflightPptx(supabase,workspace,workspaceName,report){
  const existing=await existingById(supabase,workspace,rows.map(r=>r.id));
  return {rows,problems,operations,existing};
 }
+async function verifyCrossFormat(supabase,workspace,rows,offset){
+ const other=[];
+ for(const group of batches([...new Set(rows.map(r=>r.storeId))]))other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata').eq('workspace_id',workspace).in('store_id',group).order('id').range(a,b)));
+ const issues=[];
+ for(const row of rows){const possible=possibleCrossFormatConflicts(row,other,offset);if(possible.length)issues.push('Slide '+row.slide+' (PDV '+row.code+'): '+possible.length+' registro(s) possivelmente duplicado(s).')}
+ if(issues.length)fail('Conciliação entre formatos necessária antes de importar. '+issues.join(' '));
+}
 async function ensureBlob(supabase,row){
  const bucket=supabase.storage.from('cia-evidencias');
  const {error}=await bucket.upload(row.path,row.blob,{contentType:row.mime,upsert:false});
@@ -55,11 +65,12 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
  const plan=await preflightPptx(supabase,workspace,workspaceName,report);
  if(plan.problems.length||plan.rows.length!==report.rows.length)fail(plan.problems.join('\n')||'Validação incompleta.');
  if(!plan.operations.some(o=>o.id===operationId))fail('Selecione uma operação ativa.');
- for(const r of plan.rows)if(plan.existing.has(r.id))verifyExisting(r,plan.existing.get(r.id),offset);
+ for(const r of plan.rows)if(plan.existing.has(r.id)){verifyExisting(r,plan.existing.get(r.id),offset,operationId);assertContext();await ensureBlob(supabase,r)}
  const pending=plan.rows.filter(r=>!plan.existing.has(r.id)),duplicates=plan.rows.length-pending.length;
  if(!pending.length)return {imported:0,duplicates};
+ await verifyCrossFormat(supabase,workspace,pending,offset);
  assertContext();
- const {data:imp,error}=await supabase.from('imports').insert({workspace_id:workspace,operation_id:operationId,file_name:fileName,status:'processing',mapping:{source_format:'pptx',source_environment:report.environment,period:report.period,offset,expected_ids:pending.map(r=>r.id)}}).select('id').single();
+ const {data:imp,error}=await supabase.from('imports').insert({workspace_id:workspace,operation_id:operationId,file_name:fileName,status:'processing',mapping:{source_format:'pptx',source_model:MODEL,source_environment:report.environment,period:report.period,offset,expected_ids:pending.map(r=>r.id)}}).select('id').single();
  if(error)throw error;
  let committed=false;
  try{
@@ -69,17 +80,18 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
    id:r.id,workspace_id:workspace,operation_id:operationId,store_id:r.storeId,promoter_id:r.promoterId,import_id:imp.id,
    // Existing RLS and check constraint use csv_import as the generic imported source.
    source:'csv_import',status:'pending',storage_path:r.path,original_file_name:'slide-'+r.slide+(r.mime==='image/jpeg'?'.jpg':'.png'),captured_at:new Date(r.localDate+offset).toISOString(),
-   metadata:{source_format:'pptx',source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,region:r.region}
+   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,region:r.region}
   })));
   // UUID primary key prevents duplicates even if two users race. Verify server rows,
   // including after ambiguous transport errors, before claiming completion.
   const persisted=await existingById(supabase,workspace,pending.map(r=>r.id));
   if(persisted.size!==pending.length)throw insertErr||new Error('O banco não confirmou todas as fotos; reenvie para retomar com segurança.');
-  for(const r of pending)verifyExisting(r,persisted.get(r.id),offset);
+  for(const r of pending)verifyExisting(r,persisted.get(r.id),offset,operationId);
   committed=true;
-  const {error:finishErr}=await supabase.from('imports').update({status:'completed',valid_rows:pending.length,error_rows:0,completed_at:new Date().toISOString()}).eq('workspace_id',workspace).eq('id',imp.id);
-  if(finishErr)throw new Error('Fotos gravadas, mas o histórico não foi finalizado. Não reenvie sem conferir o histórico.');
-  return {imported:pending.length,duplicates};
+  const imported=pending.filter(r=>persisted.get(r.id).import_id===imp.id).length;
+  const {data:finished,error:finishErr}=await supabase.from('imports').update({status:'completed',valid_rows:imported,error_rows:0,completed_at:new Date().toISOString()}).eq('workspace_id',workspace).eq('id',imp.id).select('id,status,valid_rows,error_rows').single();
+  if(finishErr||finished?.status!=='completed'||finished?.valid_rows!==imported)throw new Error('Fotos gravadas, mas o histórico não foi finalizado. Não reenvie sem conferir o histórico.');
+  return {imported,duplicates:duplicates+pending.length-imported};
  }catch(e){
   // Do not delete objects: BKO cannot delete, and a concurrent import may own them.
   // Deterministic paths and byte verification make retry safe.
@@ -98,13 +110,14 @@ export function openPptxImport({supabase,state,modal,loadCloudRows,render}){
   status.textContent='Validando estrutura e Cadastro Mestre…';input.disabled=true;
   try{
    assertContext();
-   const report=await parseInvolvesPptx(file);
+   requireModel(MODEL,file,role);
+   const report=validateEmbeddedReport(await parseInvolvesPptx(file));
    const plan=await preflightPptx(supabase,workspace,workspaceName,report);
    if(run!==generation||!r.isConnected)return;
    const counts='<p><b>'+report.rows.length+' fotos</b> · '+new Set(report.rows.map(x=>x.code)).size+' PDVs · '+new Set(report.rows.map(x=>x.promoter)).size+' colaboradores · '+plan.existing.size+' já registradas.</p><p>'+safe(report.environment)+' · '+safe(report.period)+'</p>';
    const detail='<details><summary>Conferir todos os slides</summary><div style="max-height:240px;overflow:auto">'+report.rows.map(x=>'<p>Slide '+x.slide+' · '+safe(x.code)+' · '+safe(x.clientStore)+' · '+safe(x.promoter)+' · '+safe(x.rawDate)+' · '+safe(x.research)+'</p>').join('')+'</div></details>';
    if(plan.problems.length){status.innerHTML=counts+detail+'<p><b>Importação bloqueada.</b></p><ul>'+plan.problems.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>';return}
-   status.innerHTML=counts+detail+'<label>Operação<select id="pptxOp"><option value="">Selecione</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label>Fuso horário usado no relatório<select id="pptxOffset"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>Se o mesmo relatório já foi importado via CSV/Excel com links, a comparação de conteúdo entre formatos não é garantida. Verifique antes de continuar.</p><label><input type="checkbox" id="pptxConfirm"> Conferi a operação, o fuso e a ausência de duplicidade entre formatos.</label><button id="pptxSave" class="primary wide" disabled>Importar fotos validadas</button><p id="pptxResult" aria-live="polite"></p>';
+   status.innerHTML=counts+detail+'<label>Operação<select id="pptxOp"><option value="">Selecione</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label>Fuso horário usado no relatório<select id="pptxOffset"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>O CIA bloqueará possíveis duplicidades com outros modelos no mesmo PDV e dia (ou registros sem data) quando não houver hash de conteúdo. Confira também se a origem já foi importada.</p><label><input type="checkbox" id="pptxConfirm"> Conferi a operação, o fuso e o relatório original.</label><button id="pptxSave" class="primary wide" disabled>Importar fotos validadas</button><p id="pptxResult" aria-live="polite"></p>';
    const op=status.querySelector('#pptxOp'),tz=status.querySelector('#pptxOffset'),confirm=status.querySelector('#pptxConfirm'),btn=status.querySelector('#pptxSave'),result=status.querySelector('#pptxResult');
    const sync=()=>btn.disabled=!(op.value&&tz.value&&confirm.checked);[op,tz,confirm].forEach(x=>x.onchange=sync);
    btn.onclick=async()=>{
