@@ -5,6 +5,9 @@ export const IMPORT_MODELS=Object.freeze([
  Object.freeze({id:'involves-pptx-v1',format:'pptx',extension:'.pptx',label:'Involves — PowerPoint',description:'Relatório original de fotos, uma imagem por slide.',status:'candidate',roles:['owner','admin','bko'],accept:'.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation'}),
  Object.freeze({id:'excel-links-v1',format:'xlsx',extension:'.xlsx',label:'Excel com links',description:'Aguardando homologação com relatório real de fotos.',status:'planned',roles:[],accept:'.xlsx'})
 ]);
+// Pilot only: no customer environment can activate candidate models until live acceptance.
+export const PPTX_PILOT_WORKSPACE='7c1d838f-39dd-4a19-bc87-69d8a086e178';
+export const isPptxPilot=workspace=>workspace===PPTX_PILOT_WORKSPACE;
 export function modelsFor(role,{includePlanned=false}={}){
  return IMPORT_MODELS.filter(m=>m.roles.includes(role)||(includePlanned&&m.status==='planned'));
 }
@@ -22,7 +25,7 @@ export function validateEmbeddedReport(report){
   for(const field of ['code','store','promoter','research','rawDate','localDate','fingerprint','imageHash']){
    if(typeof row[field]!=='string'||!row[field].trim())throw new Error('Campo obrigatório ausente: '+field+' (registro '+row.slide+').');
   }
-  if(!/^\d+$/.test(row.code)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(row.localDate)||!Number.isFinite(Date.parse(row.localDate+'Z'))||!(/^[a-f0-9]{64}$/.test(row.imageHash)&&/^[a-f0-9]{64}$/.test(row.fingerprint)))throw new Error('Identificação inválida no registro '+row.slide+'.');
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(row.code)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(row.localDate)||!Number.isFinite(Date.parse(row.localDate+'Z'))||!(/^[a-f0-9]{64}$/.test(row.imageHash)&&/^[a-f0-9]{64}$/.test(row.fingerprint)))throw new Error('Identificação inválida no registro '+row.slide+'.');
   if(!(row.blob instanceof Blob)||row.blob.size===0||row.blob.type!==row.mime||!['image/jpeg','image/png'].includes(row.mime)||!Number.isInteger(row.width)||!Number.isInteger(row.height)||row.width<1||row.height<1||row.environment!==report.environment)throw new Error('Imagem ou ambiente inválido no registro '+row.slide+'.');
   if(seen.has(row.fingerprint))throw new Error('Registro duplicado: '+row.slide+'.');
   seen.add(row.fingerprint);
