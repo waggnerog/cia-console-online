@@ -38,10 +38,27 @@ export function possibleCrossFormatConflicts(row,existing,offset){
   const hash=e.metadata?.image_sha256;
   if(hash===row.imageHash)return true;
   if(typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash))return false;
+  if(e.source==='csv_import'&&e.metadata?.source_format!=='pptx'){const priorDay=e.metadata?.source_local_day;return !priorDay||priorDay===day;}
   if(!e.captured_at)return true;
   const t=Date.parse(e.captured_at),sign=offset[0]==='-'?-1:1,minutes=sign*(Number(offset.slice(1,3))*60+Number(offset.slice(4,6)));
   if(!Number.isFinite(t)||!Number.isFinite(minutes))return true;
   const otherDay=new Date(t+minutes*60000).toISOString().slice(0,10);
   return otherDay===day;
  });
+}
+
+// Date-only identity for conservative cross-model matching, not timestamp parsing.
+// Only explicit Brazilian or ISO calendar dates are accepted.
+export function legacySourceDay(value){
+ const s=String(value??'').trim();
+ const iso=/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/.exec(s),br=/^(\d{2})\/(\d{2})\/(\d{4})(?:$| )/.exec(s);
+ if(!iso&&!br)return null;
+ const [y,m,d]=iso?iso.slice(1):[br[3],br[2],br[1]];
+ const day=y+'-'+m+'-'+d,t=new Date(day+'T00:00:00Z');
+ return Number.isFinite(t.getTime())&&t.toISOString().slice(0,10)===day?day:null;
+}
+export function possibleLegacyConflict(rawDate,existing){
+ const day=legacySourceDay(rawDate),original=existing.metadata?.source_date,prior=legacySourceDay(original);
+ // Missing or untrustworthy date requires reconciliation; no date is invented.
+ return !day||!prior||day===prior;
 }
