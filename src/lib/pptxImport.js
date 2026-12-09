@@ -1,5 +1,5 @@
 import {parseInvolvesPptx} from './involvesPptx.js';
-import {requireModel,validateEmbeddedReport,possibleCrossFormatConflicts} from './importModels.js';
+import {requireModel,validateEmbeddedReport,possibleCrossFormatConflicts,isPptxPilot} from './importModels.js';
 const MODEL='involves-pptx-v1';
 
 const normalize=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
@@ -80,7 +80,7 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
    id:r.id,workspace_id:workspace,operation_id:operationId,store_id:r.storeId,promoter_id:r.promoterId,import_id:imp.id,
    // Existing RLS and check constraint use csv_import as the generic imported source.
    source:'csv_import',status:'pending',storage_path:r.path,original_file_name:'slide-'+r.slide+(r.mime==='image/jpeg'?'.jpg':'.png'),captured_at:new Date(r.localDate+offset).toISOString(),
-   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,region:r.region}
+   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_local_day:r.localDate.slice(0,10),source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,region:r.region}
   })));
   // UUID primary key prevents duplicates even if two users race. Verify server rows,
   // including after ambiguous transport errors, before claiming completion.
@@ -101,10 +101,10 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
 }
 export function openPptxImport({supabase,state,modal,loadCloudRows,render}){
  const workspace=state.membership?.workspace_id,workspaceName=state.workspace?.name,user=state.user?.id,role=state.membership?.role;
- const assertContext=()=>{if(!workspace||state.membership?.workspace_id!==workspace||state.user?.id!==user||!['owner','admin','bko'].includes(state.membership?.role)||!state.services?.bko_enabled)fail('Ambiente ou permissão alterados. Reinicie a importação.')};
+ const assertContext=()=>{if(!isPptxPilot(workspace)||state.membership?.workspace_id!==workspace||state.user?.id!==user||!['owner','admin','bko'].includes(state.membership?.role)||!state.services?.bko_enabled)fail('Ambiente ou permissão alterados. Reinicie a importação.')};
  const r=modal('<header><div><small>IMPORTAÇÃO</small><h2>Relatório de fotos Involves (.PPTX)</h2></div><button data-close>×</button></header><div class="modal-body"><p>Selecione o relatório original, sem editar os slides. Nenhuma foto será gravada durante a validação.</p><input type="file" id="pptxInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"><div id="pptxStatus" aria-live="polite"></div></div>');
  const status=r.querySelector('#pptxStatus'),input=r.querySelector('#pptxInput');let generation=0;
- if(!['owner','admin','bko'].includes(role)){input.disabled=true;status.textContent='Seu perfil não pode importar relatórios.';return}
+ if(!isPptxPilot(workspace)||!['owner','admin','bko'].includes(role)){input.disabled=true;status.textContent='Modelo em homologação, disponível apenas no ambiente de teste autorizado.';return}
  input.onchange=async()=>{
   const file=input.files?.[0],run=++generation;if(!file)return;
   status.textContent='Validando estrutura e Cadastro Mestre…';input.disabled=true;
