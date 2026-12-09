@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { openPptxImport } from './lib/pptxImport.js';
+import { modelsFor,requireModel } from './lib/importModels.js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
 
@@ -773,6 +774,9 @@ async function importCsvToSupabase(rows,map,fileName){
   const valid=resolved.filter(x=>x.store);
   const unresolved=resolved.filter(x=>!x.store);
   if(!valid.length)throw new Error('Nenhuma loja do CSV foi encontrada no Cadastro Mestre. Atualize o Cadastro Mestre antes de importar execuções.');
+  // Legacy links have no byte hash. Do not import on top of a possible PPTX record.
+  const ids=[...new Set(valid.map(x=>x.store.id))];
+  for(let j=0;j<ids.length;j+=100){const group=ids.slice(j,j+100);for(let i=0;;i+=500){const {data:previous,error}=await supabase.from('evidences').select('id,store_id,metadata').eq('workspace_id',workspaceId).in('store_id',group).eq('metadata->>source_format','pptx').order('id').range(i,i+499);if(error)throw error;for(const prior of previous||[]){if(valid.some(x=>x.store.id===prior.store_id))throw new Error('Conciliação entre modelos necessária: há fotos PPTX neste PDV. O CSV não contém hash de imagem para provar que são registros distintos. Nenhuma foto deste CSV foi gravada.')}if((previous||[]).length<500)break}}
 
   let {data:ops,error:opReadErr}=await supabase.from('operations').select('id,name').eq('workspace_id',workspaceId).eq('active',true).limit(1);
   if(opReadErr)throw opReadErr;
@@ -783,7 +787,7 @@ async function importCsvToSupabase(rows,map,fileName){
   }
 
   const {data:imp,error:impErr}=await supabase.from('imports').insert({
-    workspace_id:workspaceId,operation_id:operationId,file_name:fileName,mapping:map,status:'processing'
+    workspace_id:workspaceId,operation_id:operationId,file_name:fileName,mapping:{...map,source_model:'csv-links-v1'},status:'processing'
   }).select('id').single();
   if(impErr)throw impErr;
 
@@ -817,7 +821,7 @@ async function importCsvToSupabase(rows,map,fileName){
       metadata:{
         promoter:assignment?.promoter?.full_name||(map.promoter?r[map.promoter]||'—':'—'),
         supervisor:assignment?.supervisor?.full_name||(map.supervisor?r[map.supervisor]||'—':'—'),
-        network:store.network||'—',region:store.region||'—',csv_row:r.__row
+        network:store.network||'—',region:store.region||'—',source_format:'csv',source_model:'csv-links-v1',csv_row:r.__row
       }
     }
   });
@@ -825,7 +829,7 @@ async function importCsvToSupabase(rows,map,fileName){
   if(evidenceErr){await supabase.from('imports').update({status:'failed',error_rows:rows.length,completed_at:new Date().toISOString()}).eq('id',imp.id);throw evidenceErr}
 
   const errorRows=rows.length-(inserted?.length||0);
-  await supabase.from('imports').update({status:'completed',valid_rows:inserted?.length||0,error_rows:errorRows,completed_at:new Date().toISOString(),mapping:{...map,unresolved_stores:unresolved.slice(0,50).map(x=>({row:x.row.__row,store:x.row[map.store],code:map.code?x.row[map.code]:''}))}}).eq('id',imp.id);
+  await supabase.from('imports').update({status:'completed',valid_rows:inserted?.length||0,error_rows:errorRows,completed_at:new Date().toISOString(),mapping:{...map,source_model:'csv-links-v1',unresolved_stores:unresolved.slice(0,50).map(x=>({row:x.row.__row,store:x.row[map.store],code:map.code?x.row[map.code]:''}))}}).eq('id',imp.id);
   return {imported:inserted?.length||0,errors:errorRows,unresolved:unresolved.length};
 }
 function openImport(){
@@ -861,13 +865,13 @@ function openImport(){
   }
   function draw(){
     const b=r.querySelector('#importBody');
-    if(step===1)b.innerHTML='<div class="stepper"><b>1 · Upload</b> → 2 · Mapeamento → 3 · Validação → 4 · Importar</div><div class="drop"><h3>Selecione seu CSV</h3><p>O arquivo deve conter os metadados e os links das fotos.</p><input id="csv" type="file" accept=".csv,text/csv"><button id="choose">Selecionar CSV</button></div>'+(hasRole('owner','admin','bko')?'<div class="drop"><h3>Relatório de fotos Involves</h3><p>PowerPoint (.PPTX) com uma foto por slide, incluindo os dados originais.</p><button id="pptxChoose">Selecionar PPTX</button></div>':'');
+    if(step===1)b.innerHTML='<div class="stepper"><b>1 · Escolha o modelo</b> → 2 · Mapeamento → 3 · Validação → 4 · Importar</div>'+modelsFor(state.membership?.role,{includePlanned:true}).map(m=>'<div class="drop"><h3>'+esc(m.label)+'</h3><p>'+esc(m.description)+'</p>'+(m.id==='csv-links-v1'?'<input id="csv" type="file" accept="'+esc(m.accept)+'"><button id="choose">Selecionar CSV</button>':m.id==='involves-pptx-v1'?'<button id="pptxChoose">Selecionar PPTX</button>':'<button disabled>Em homologação</button>')+'</div>').join('');
     if(step===2)b.innerHTML='<div class="stepper">✓ Upload → <b>2 · Mapeamento</b> → 3 · Validação → 4 · Importar</div><p><b>'+esc(fileName)+'</b> · '+rows.length+' linhas</p><div class="mapping-form">'+selectField('store','Loja',true)+selectField('code','Código da loja')+selectField('promoter','Promotor')+selectField('supervisor','Supervisor')+selectField('phone','WhatsApp do supervisor')+selectField('date','Data da visita')+selectField('task','Tarefa')+selectField('url','Link da foto',true)+selectField('network','Rede')+selectField('region','Região')+'</div><button id="next" class="primary wide">Validar arquivo</button>';
     if(step===3){const v=validateRows();b.innerHTML='<div class="stepper">✓ Upload → ✓ Mapeamento → <b>3 · Validação</b> → 4 · Importar</div><div class="validation"><div><b>'+v.valid+'</b><span>Linhas válidas</span></div><div><b>'+v.duplicates+'</b><span>Possíveis duplicidades</span></div><div><b>'+v.missing+'</b><span>Campos obrigatórios ausentes</span></div><div><b>'+v.badUrl+'</b><span>URLs inválidas</span></div></div><button id="next" class="primary wide" '+(!map.store||!map.url||!v.valid?'disabled':'')+'>Importar '+v.valid+' execuções</button>'}
     if(step===4)b.innerHTML='<div class="success"><div>✓</div><h3>Importação concluída</h3><p id="importResult">Processando...</p><button data-close class="primary">Ir para a fila</button></div>';
     b.querySelector('#choose')?.addEventListener('click',()=>b.querySelector('#csv').click());
     b.querySelector('#pptxChoose')?.addEventListener('click',()=>{r.remove();openPptxImport({supabase,state,modal,loadCloudRows,render})});
-    b.querySelector('#csv')?.addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;fileName=f.name;rows=parseCSV(await f.text());headers=rows.length?Object.keys(rows[0]).filter(k=>k!=='__row'):[];autoMap();step=2;draw()});
+    b.querySelector('#csv')?.addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{requireModel('csv-links-v1',f,state.membership?.role)}catch(err){toast(err.message,true);return}fileName=f.name;rows=parseCSV(await f.text());headers=rows.length?Object.keys(rows[0]).filter(k=>k!=='__row'):[];autoMap();step=2;draw()});
     b.querySelectorAll('[data-map]').forEach(s=>s.addEventListener('change',e=>{map[e.target.dataset.map]=e.target.value}));
     b.querySelector('#next')?.addEventListener('click',async()=>{if(step===2){step=3;draw();return}if(step===3){step=4;draw();try{const result=await importCsvToSupabase(rows,map,fileName);b.querySelector('#importResult').innerHTML='<b>'+result.imported+'</b> execuções foram adicionadas ao CIA.'+(result.errors?' '+result.errors+' linhas não foram importadas.':'');await loadCloudRows()}catch(err){b.querySelector('#importResult').textContent='Erro: '+err.message}return}});
     b.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>{r.remove();render()})
