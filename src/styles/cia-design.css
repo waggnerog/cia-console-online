@@ -4383,3 +4383,112 @@ body:not(.public-mode) .execution-workspace .photo-expanded-dialog .photo-tools 
     inset:6px 34px;
   }
 }
+
+
+/* BKO readability: one consistent type system; preserve the full-photo viewport. */
+body:not(.public-mode) .execution-shell,
+body:not(.public-mode) .execution-shell button,
+body:not(.public-mode) .execution-shell input,
+body:not(.public-mode) .execution-shell select,
+.adjustment-modal .modal,
+.adjustment-modal button,.adjustment-modal input,.adjustment-modal select,.adjustment-modal textarea{
+  font-family:Inter,"Segoe UI",system-ui,sans-serif!important;
+}
+body:not(.public-mode) .execution-shell .brand b{font-size:20px!important}
+body:not(.public-mode) .execution-shell .brand small{font-size:12px!important;color:#475569!important;line-height:1.3}
+body:not(.public-mode) .execution-shell .environment-switch small{font-size:12px!important;color:#475569!important;letter-spacing:0!important;text-transform:none!important}
+body:not(.public-mode) .execution-shell .environment-switch select{font-size:14px!important;font-weight:650;color:#172033!important}
+body:not(.public-mode) .execution-shell .main-nav button{font-size:14px!important;font-weight:650}
+body:not(.public-mode) .execution-shell .top-actions button{font-size:13px!important}
+body:not(.public-mode) .execution-shell>.review-metrics{max-width:none!important}
+body:not(.public-mode) .execution-shell>.review-metrics>div{
+  align-items:center!important;gap:8px;padding:8px 12px!important;
+}
+body:not(.public-mode) .execution-shell>.review-metrics small{
+  font-size:14px!important;font-weight:650;line-height:1.25;
+  text-transform:none!important;letter-spacing:0!important;color:#1e293b!important;
+}
+body:not(.public-mode) .execution-shell>.review-metrics em{
+  font-size:11px!important;line-height:1.25;color:#475569!important;
+}
+body:not(.public-mode) .execution-shell>.review-metrics b{font-size:26px!important;font-weight:750;letter-spacing:-.03em}
+body:not(.public-mode) .execution-shell>.review-metrics .metric-approved b{color:#166534!important}
+body:not(.public-mode) .execution-shell>.review-metrics .metric-adjust b{color:#92400e!important}
+body:not(.public-mode) .execution-shell>.review-metrics .metric-rejected b{color:#991b1b!important}
+body:not(.public-mode) .execution-toolbar .filter-context b{font-size:15px!important;line-height:1.3;font-weight:700}
+body:not(.public-mode) .execution-toolbar .filter-context span{font-size:12px!important;color:#475569!important;line-height:1.3}
+body:not(.public-mode) .execution-toolbar input,
+body:not(.public-mode) .execution-toolbar select{font-size:14px!important;color:#1e293b!important}
+body:not(.public-mode) .execution-workspace .pane-title b{font-size:15px!important;line-height:1.3}
+body:not(.public-mode) .execution-workspace .pane-title small,
+body:not(.public-mode) .execution-workspace .queue-guide span{font-size:12px!important;color:#475569!important;line-height:1.4}
+body:not(.public-mode) .execution-workspace .pane-title span,
+body:not(.public-mode) .execution-workspace .queue-guide b,
+body:not(.public-mode) .execution-workspace .analysis-title small,
+body:not(.public-mode) .execution-workspace .context-eyebrow,
+body:not(.public-mode) .execution-workspace .context-group h3{font-size:12px!important;letter-spacing:0!important;color:#334155!important}
+body:not(.public-mode) .execution-workspace .tabs button{font-size:12px!important}
+body:not(.public-mode) .execution-workspace .qcard small,
+body:not(.public-mode) .execution-workspace .qcard em,
+body:not(.public-mode) .execution-workspace .qcard .queue-date,
+body:not(.public-mode) .execution-workspace .people-list small,
+body:not(.public-mode) .execution-workspace .context-grid span{font-size:12px!important;color:#475569!important}
+body:not(.public-mode) .execution-workspace .context-grid b,
+body:not(.public-mode) .execution-workspace .people-list b{font-size:14px!important}
+body:not(.public-mode) .execution-workspace .decision-dock>button b{font-size:14px!important}
+body:not(.public-mode) .execution-workspace .viewer-title small{font-size:11px!important;color:#475569!important;letter-spacing:0!important}
+@media(min-width:901px){
+  body:not(.public-mode) .execution-shell{grid-template-rows:68px 72px 52px minmax(0,1fr)!important}
+  body:not(.public-mode) .execution-shell>.review-metrics,
+  body:not(.public-mode) .execution-shell>.review-metrics>div{height:72px!important;min-height:72px!important}
+  body:not(.public-mode) .execution-toolbar{height:52px!important;min-height:52px!important}
+}
+@media(min-width:901px) and (max-width:1200px){
+  body:not(.public-mode) .execution-shell>.review-metrics{grid-template-columns:repeat(6,minmax(170px,1fr))!important;overflow-x:auto!important}
+}
+@media(max-width:900px){
+  body:not(.public-mode) .execution-shell>.review-metrics{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  body:not(.public-mode) .execution-shell>.review-metrics>div:nth-child(n+4){display:flex!important}
+  body:not(.public-mode) .execution-shell>.review-metrics>div{height:auto!important;min-height:64px!important;flex-direction:column;align-items:flex-start!important;gap:3px}
+  body:not(.public-mode) .execution-shell>.review-metrics small{font-size:12px!important}
+  body:not(.public-mode) .execution-shell>.review-metrics b{font-size:22px!important}
+}
+/* WhatsApp composer */
+.adjustment-modal .modal{width:min(960px,calc(100vw - 24px))!important;max-height:calc(100dvh - 24px)!important}
+.adjustment-modal .modal>header{position:sticky;top:0;background:#fff;z-index:2}
+.adjustment-modal .modal>footer{position:sticky;bottom:0;background:#fff;z-index:2;flex-wrap:wrap}
+.adjustment-modal .modal-sub{font-size:14px!important;line-height:1.5;color:#475569!important}
+.adjustment-modal .adjustment-flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;padding:20px!important;align-items:start}
+.adjustment-modal h3{font-size:15px;font-weight:700;color:#1e293b;margin:0 0 10px}
+.adjustment-modal .adjustment-fields h3:not(:first-child){margin-top:22px}
+.adjustment-modal .recipient-options{grid-template-columns:1fr!important}
+.adjustment-modal .recipient-options label{padding:12px;min-height:58px}
+.adjustment-modal .recipient-options label:has(input:focus-visible){outline:2px solid #2563eb;outline-offset:2px}
+.adjustment-modal .recipient-options b{font-size:14px!important;line-height:1.4}
+.adjustment-modal .recipient-options small{font-size:12px!important;color:#475569!important}
+.adjustment-modal .field-label{font-size:13px!important;color:#334155!important;margin-top:12px}
+.adjustment-modal .field-label select,.adjustment-modal .field-label textarea{font-size:14px!important;line-height:1.5;min-height:44px;margin-top:0}
+.adjustment-modal .message-preview{background:#fff!important;border:1px solid #d4ded9}
+.adjustment-modal .message-preview>div:first-child{padding:12px!important;gap:8px}
+.adjustment-modal .message-preview h3{margin:0}
+.adjustment-modal .message-preview button{font-size:13px!important;padding:8px 10px!important;color:#166534!important;font-weight:700}
+.adjustment-modal .message-preview button:disabled{opacity:.45}
+.adjustment-modal .message-preview .wa-preview-surface{display:block!important;background:#e9e3d9;padding:16px!important;border:0!important}
+.adjustment-modal .wa-message-bubble{
+  background:#dcf8c6;color:#18251d;border-radius:10px 10px 2px 10px;
+  padding:14px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;
+  box-shadow:0 1px 2px #0002;
+}
+.adjustment-modal #shareStatus{font-size:12px!important;line-height:1.5;color:#334155!important;padding:10px 12px;margin:0}
+.adjustment-modal #retryShare{margin:0 12px 12px}
+.adjustment-modal .modal footer button{font-size:14px!important;min-height:44px}
+@media(max-width:700px){
+ .adjustment-modal .adjustment-flow{grid-template-columns:1fr;padding:14px!important}
+ .adjustment-modal .modal>header{padding:14px!important}
+}
+/* Recipient page: only the shared image, no client or workspace data. */
+.shared-photo-page{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);background:#161b21;color:#f8fafc;font-family:Inter,"Segoe UI",system-ui,sans-serif}
+.shared-photo-page header{display:flex;align-items:center;gap:14px;padding:14px 20px;background:#fff;color:#1e293b;font-size:15px}
+.shared-photo-page header b{font-size:20px}
+.shared-photo-stage{min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:12px;text-align:center;font-size:15px}
+.shared-photo-stage img{display:block;width:100%;height:100%;min-height:0;min-width:0;object-fit:contain;object-position:center}

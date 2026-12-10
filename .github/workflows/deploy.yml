@@ -22,6 +22,20 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: node --test tests/photo-import.test.mjs
+      - name: Check photo-share public endpoint and authorization
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const endpoint='https://naaqdwjtastjnckizfqd.supabase.co/functions/v1/photo-share';
+          const headers={'Content-Type':'application/json',apikey:'sb_publishable_YzXtLMPE--5I7yvxkOgikQ_eYZ13h4V'};
+          const request=body=>fetch(endpoint,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+          const missing=await request({action:'resolve',token:'AAAAAAAAAAAAAAAAAAAAAA'});
+          assert.equal(missing.status,404);
+          assert.equal((await missing.json()).image_url,undefined);
+          const unauthorized=await request({action:'create'});
+          assert.equal(unauthorized.status,401);
+          console.log('Invalid photo token rejected; anonymous creation blocked.');
+          JS
       - run: npm ci
       - run: npm run build
       - uses: peaceiris/actions-gh-pages@v4

@@ -4,6 +4,7 @@ import { modelsFor,requireModel,legacySourceDay,possibleLegacyConflict,isPptxPil
 import './styles/evidencias.css';
 import './styles/cia-design.css';
 import { photoGeometry } from './lib/photoGeometry.js';
+import { adjustmentMessage } from './lib/adjustmentMessage.js';
 
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://naaqdwjtastjnckizfqd.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_YzXtLMPE--5I7yvxkOgikQ_eYZ13h4V';
@@ -42,7 +43,7 @@ const current=()=>state.rows.find(x=>x.id===state.selected)||state.rows[0]||null
 function operationContext(){
   const rows=state.rows||[];
   if(!rows.length)return {client:state.workspace?.name||'Ambiente',operation:'Sem execuções',period:'Aguardando dados'};
-  const countBy=(key)=>{const m=new Map();for(const r of rows){const v=String(r?.[key]||'').trim();if(v)m.set(v,(m.get(v)||0)+1)}return [...m.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0]||''};
+  const countBy=(key)=>{const names=[...new Set(rows.map(r=>String(r?.[key]||'').trim()).filter(Boolean))];return names.length>1?(key==='client'?'Múltiplas origens':'Múltiplas operações'):names[0]||''};
   const dates=rows.map(r=>new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(r.captured_at))?r.captured_at+'T12:00:00':r.captured_at||'invalid')).filter(d=>!Number.isNaN(d.getTime())).sort((a,b)=>a-b);
   let period='Período sem data';
   if(dates.length){
@@ -64,7 +65,7 @@ async function logoutUser(){
 }
 function toast(msg,bad){const el=document.createElement('div');el.className='toast'+(bad?' bad':'');el.textContent=msg;toastRoot.append(el);setTimeout(()=>el.remove(),2400)}
 function list(){let a=state.rows.slice();if(state.queue!=='all')a=a.filter(x=>x.status===state.queue);if(state.search){const q=state.search.toLowerCase();a=a.filter(x=>[x.store,x.task,x.promoter,x.network].some(v=>String(v||'').toLowerCase().includes(q)))}if(state.source!=='all')a=a.filter(x=>x.source===state.source);if(state.network!=='all')a=a.filter(x=>x.network===state.network);return a}
-function metrics(){const c=s=>state.rows.filter(x=>x.status===s).length;return {all:state.rows.length,pending:c('pending'),approved:c('approved'),adjust:c('adjustment_requested'),rejected:c('rejected')}}
+function metrics(){const c=s=>state.rows.filter(x=>x.status===s).length;return {all:state.rows.length,pending:c('pending')+c('resubmitted'),approved:c('approved'),adjust:c('adjustment_requested'),rejected:c('rejected')}}
 function reportedWhen(x){
   const raw=x.source==='pptx_import'?x._metadata?.source_date:null;
   if(raw)return String(raw)+(x._metadata?.source_time_precision==='date'?' · Horário não informado':'');
@@ -535,7 +536,24 @@ function startSessionHeartbeat(){
     try{await enforceSingleSession({quiet:true})}catch{}
   },60000);
 }
+async function showSharedPhoto(){
+  const token=location.hash.slice(6);
+  document.body.classList.remove('public-mode');
+  document.title='Foto compartilhada | CIA';
+  app.innerHTML='<main class="shared-photo-page"><header><b>CIA</b><span>Foto compartilhada</span></header><div class="shared-photo-stage" role="status">Carregando foto…</div></main>';
+  const stage=app.querySelector('.shared-photo-stage');
+  if(!/^[A-Za-z0-9_-]{22}$/.test(token)){stage.textContent='Link inválido ou expirado. Solicite um novo link ao responsável.';return}
+  try{
+    const response=await fetch(SB_URL+'/functions/v1/photo-share',{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY},body:JSON.stringify({action:'resolve',token}),cache:'no-store',referrerPolicy:'no-referrer'});
+    const data=await response.json();
+    if(!response.ok||!data.image_url||new URL(data.image_url).protocol!=='https:')throw Error('Foto indisponível');
+    const img=document.createElement('img');img.alt='Foto compartilhada para conferência';img.referrerPolicy='no-referrer';
+    img.onerror=()=>{stage.textContent='Não foi possível carregar a foto. Solicite um novo link ao responsável.'};
+    img.src=data.image_url;stage.replaceChildren(img);
+  }catch{stage.textContent='Link expirado ou foto indisponível. Solicite um novo link ao responsável.'}
+}
 async function start(){
+  if(location.hash.startsWith('#foto=')){await showSharedPhoto();return}
   if(!supabase){renderPublic();return}
   const {data:{session}}=await supabase.auth.getSession();
   if(!session){if(publicRoute()==='login'){renderPublic();return}await loadPublicPlans();renderPublic();return}
@@ -575,8 +593,8 @@ function initials(name){
 function appHeader(active){
   const display=state.membership?.display_name||state.user?.email?.split('@')[0]||'Usuário';
   const envOptions=state.environments.map(e=>'<option value="'+e.workspace_id+'" '+(e.workspace_id===state.membership?.workspace_id?'selected':'')+'>'+esc(e.workspace_name)+'</option>').join('');
-  const nav=canViewExecution()?'<button data-route="execucao" class="active">Fotos</button>':'';
-  return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>AMBIENTE</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions">'+(canUseCsv()?'<button id="photosImportBtn" class="btn ghost">Importar fotos</button>':'')+'<button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><span class="avatar" title="'+esc(display)+'">'+initials(display)+'</span><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
+  const nav=canViewExecution()?'<button data-route="execucao" class="active">Análise de fotos</button>':'';
+  return '<header class="topbar app-header"><div class="brand"><span>C</span><div><b>CIA</b><small>Execução à distância</small></div></div><div class="environment-switch"><small>Ambiente atual</small><select id="environmentSwitch" '+(state.environments.length<2?'disabled':'')+'>'+envOptions+'</select></div><nav class="main-nav">'+nav+'</nav><div class="top-actions">'+(canUseCsv()?'<button id="photosImportBtn" class="btn ghost">Importar fotos</button>':'')+'<button id="helpBtn" class="help-icon" title="Como funciona" aria-label="Como funciona">?</button><span class="avatar" title="'+esc(display)+'">'+initials(display)+'</span><button id="globalLogoutBtn" class="logout-btn" title="Encerrar sessão" aria-label="Encerrar sessão"><span>↗</span><b>Sair</b></button></div></header>';
 }
 function bindGlobalNav(){
   document.querySelectorAll('[data-route]').forEach(b=>b.onclick=()=>{location.hash=b.dataset.route});
@@ -615,13 +633,17 @@ function barRows(rows,limit=7){
   const max=Math.max(1,...rows.slice(0,limit).map(x=>x.rate));
   return rows.slice(0,limit).map(x=>'<div class="dash-bar-row"><div class="dash-bar-label"><b>'+esc(x.label)+'</b><span>'+x.issues+' problema'+(x.issues===1?'':'s')+' em '+x.total+' análises</span></div><div class="dash-bar-track"><i class="'+riskTone(x.rate)+'" style="width:'+Math.max(4,Math.round(x.rate/max*100))+'%"></i></div><strong>'+x.rate+'%</strong></div>').join('');
 }
+function reviewMetrics(k){
+ const cards=[['Fotos recebidas',k.all,'Total carregado','total'],['Aguardando análise',k.pending,'Pendentes e reenviadas','pending'],['Fotos aprovadas',k.approved,'Execução validada','approved'],['Ajustes solicitados',k.adjust,'Aguardando correção','adjust'],['Fotos reprovadas',k.rejected,'Execução não aceita','rejected'],['Taxa de aprovação',(k.all?Math.round(k.approved/k.all*100):0)+'%','Aprovadas / recebidas','rate']];
+ return '<section class="metrics review-metrics" aria-label="Resumo das fotos carregadas">'+cards.map(([label,value,desc,tone])=>'<div class="metric-'+tone+'"><span><small>'+label+'</small><em>'+desc+'</em></span><b>'+value+'</b></div>').join('')+'</section>';
+}
 function review(){
   const k=metrics(),ctx=operationContext(),nets=[...new Set(state.rows.map(v=>v.network).filter(Boolean))];
   const pendingCount=state.rows.filter(v=>v.status==='pending').length;
   const resubmittedCount=state.rows.filter(v=>v.status==='resubmitted').length;
   if(!state.rows.length){
     app.innerHTML='<div class="shell execution-shell">'+appHeader('execucao')+
-      '<section class="metrics"><div><span><small>Execuções</small><em>Total no período</em></span><b>0</b></div><div><span><small>A analisar</small><em>Aguardam decisão</em></span><b>0</b></div><div><span><small>Aprovadas</small><em>Execução validada</em></span><b>0</b></div><div><span><small>Com ajuste</small><em>Retorno ao campo</em></span><b>0</b></div><div><span><small>Reprovadas</small><em>Não aceitas</em></span><b>0</b></div><div><span><small>Taxa de aprovação</small><em>Aprovadas ÷ total</em></span><b>0%</b></div></section>'+
+      reviewMetrics(k)+
       '<section class="filters execution-toolbar"><div class="filter-context"><b>'+esc(state.workspace?.name||'Ambiente')+'</b><span>Nenhuma execução recebida</span></div></section>'+
       '<main class="execution-empty"><div class="empty-mark">01</div><span>EXECUÇÃO</span><h1>Pronto para receber a primeira execução.</h1><p>Este Ambiente ainda não possui fotos. Use o CIA Campo ou importe um CSV com links de imagens para começar a análise.</p><div class="empty-actions">'+(canUseCsv()?'<button id="emptyImportBtn" class="btn primary">Importar fotos</button>':'')+''+'</div></main></div>';
     bindGlobalNav();
@@ -630,8 +652,8 @@ function review(){
   }
   const x=current(),a=list();
   app.innerHTML='<div class="shell execution-shell">'+appHeader('execucao')+
-  '<section class="metrics"><div title="Total de execuções recebidas no período"><span><small>Execuções</small><em>Total no período</em></span><b>'+k.all+'</b></div><div title="Execuções que ainda precisam de decisão"><span><small>A analisar</small><em>Aguardam decisão</em></span><b>'+k.pending+'</b></div><div title="Execuções validadas como corretas"><span><small>Aprovadas</small><em>Execução validada</em></span><b>'+k.approved+'</b></div><div title="Execuções devolvidas ao campo para correção"><span><small>Com ajuste</small><em>Retorno ao campo</em></span><b>'+k.adjust+'</b></div><div title="Execuções não aceitas"><span><small>Reprovadas</small><em>Não aceitas</em></span><b>'+k.rejected+'</b></div><div title="Percentual de execuções aprovadas"><span><small>Taxa de aprovação</small><em>Aprovadas ÷ total</em></span><b>'+(k.all?Math.round(k.approved/k.all*100):0)+'%</b></div></section>'+
-  '<section class="filters execution-toolbar"><div class="filter-context"><b>'+esc(ctx.client)+' · '+esc(ctx.operation)+'</b><span>'+esc(ctx.period)+'</span></div><input id="search" value="'+esc(state.search)+'" placeholder="Buscar loja, tarefa ou promotor"><select id="networkFilter"><option value="all">Todas as redes</option>'+nets.map(n=>'<option '+(state.network===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select><select id="sourceFilter"><option value="all">Todas as origens</option><option value="mobile_app" '+(state.source==='mobile_app'?'selected':'')+'>CIA Campo</option><option value="csv_import" '+(state.source==='csv_import'?'selected':'')+'>Importação CSV</option><option value="pptx_import" '+(state.source==='pptx_import'?'selected':'')+'>Importação PPTX</option></select></section>'+
+  reviewMetrics(k)+
+  '<section class="filters execution-toolbar"><div class="filter-context"><b>Fotos do ambiente</b><span>'+esc(ctx.client)+' · '+esc(ctx.period)+'</span></div><input id="search" value="'+esc(state.search)+'" placeholder="Buscar loja, tarefa ou promotor"><select id="networkFilter"><option value="all">Todas as redes</option>'+nets.map(n=>'<option '+(state.network===n?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select><select id="sourceFilter"><option value="all">Todas as origens</option><option value="mobile_app" '+(state.source==='mobile_app'?'selected':'')+'>CIA Campo</option><option value="csv_import" '+(state.source==='csv_import'?'selected':'')+'>Importação CSV</option><option value="pptx_import" '+(state.source==='pptx_import'?'selected':'')+'>Importação PPTX</option></select></section>'+
   '<main class="workspace execution-workspace"><aside class="queue pane '+(state.mobile==='queue'?'active':'')+'"><div class="pane-title"><span>1 · FILA</span><b>O que precisa da sua atenção</b><small>Selecione uma execução para abrir a foto.</small></div><div class="queue-guide"><b>Fila de trabalho</b><span><i class="guide-dot pending"></i><strong>Pendentes</strong> ainda não foram analisadas.</span><span><i class="guide-dot resubmitted"></i><strong>Reenviadas</strong> voltaram após um ajuste.</span></div><div class="tabs"><button data-q="pending" class="'+(state.queue==='pending'?'active':'')+'">Pendentes <b>'+pendingCount+'</b></button><button data-q="resubmitted" class="'+(state.queue==='resubmitted'?'active':'')+'">Reenviadas <b>'+resubmittedCount+'</b></button><button data-q="all" class="'+(state.queue==='all'?'active':'')+'">Todas <b>'+state.rows.length+'</b></button></div><div class="queue-list">'+(a.map(qcard).join('')||'<div class="empty">Nenhuma execução neste filtro.</div>')+'</div></aside><section class="viewer pane '+(state.mobile==='viewer'?'active':'')+'">'+viewer(x)+'</section><aside class="analysis pane '+(state.mobile==='analysis'?'active':'')+'">'+analysis(x)+'</aside></main>'+
   '<nav class="mobile-nav"><button data-tab="queue" class="'+(state.mobile==='queue'?'active':'')+'">1 · Fila</button><button data-tab="viewer" class="'+(state.mobile==='viewer'?'active':'')+'">2 · Execução</button><button data-tab="analysis" class="'+(state.mobile==='analysis'?'active':'')+'">3 · Contexto</button></nav></div>';
   bindGlobalNav();bindReview();
@@ -736,20 +758,20 @@ async function decision(a){
 }
 function modal(body){const r=document.createElement('div');r.className='modal-root';r.innerHTML='<div class="backdrop" data-close></div><section class="modal">'+body+'</section>';document.body.append(r);r.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>r.remove());return r}
 function openHelp(){
-  modal('<header><div><small>COMO FUNCIONA</small><h2>Acompanhe a execução no PDV à distância</h2></div><button data-close>×</button></header><div class="modal-body help-flow"><div class="help-step"><span>1</span><div><b>Escolha na fila</b><p>A coluna da esquerda é sua fila de trabalho. Pendentes ainda precisam de decisão; reenviadas voltaram depois de uma correção.</p></div></div><div class="help-step"><span>2</span><div><b>Confira a execução</b><p>A foto principal mostra o que aconteceu no PDV. O painel à direita traz loja, tarefa e equipe responsável para dar contexto à análise.</p></div></div><div class="help-step"><span>3</span><div><b>Decida</b><p><strong>Aprovar</strong> valida a execução. <strong>Solicitar ajuste</strong> gera a mensagem pronta e abre o WhatsApp. <strong>Reprovar</strong> marca a execução como não aceita.</p></div></div><div class="status-guide"><b>Status</b><div><span class="pill pending">Pendente</span><small>Aguardando análise</small></div><div><span class="pill adjustment_requested">Ajuste solicitado</span><small>Correção enviada ao campo</small></div><div><span class="pill resubmitted">Reenviada</span><small>Nova foto aguardando revisão</small></div><div><span class="pill approved">Aprovada</span><small>Execução validada</small></div><div><span class="pill rejected">Reprovada</span><small>Execução não aceita</small></div></div></div><footer><button data-close class="primary">Entendi</button></footer>');
+  modal('<header><div><small>COMO FUNCIONA</small><h2>Acompanhe a execução no PDV à distância</h2></div><button data-close>×</button></header><div class="modal-body help-flow"><div class="help-step"><span>1</span><div><b>Escolha na fila</b><p>A coluna da esquerda é sua fila de trabalho. Pendentes ainda precisam de decisão; reenviadas voltaram depois de uma correção.</p></div></div><div class="help-step"><span>2</span><div><b>Confira a execução</b><p>A foto principal mostra o que aconteceu no PDV. O painel à direita traz loja, tarefa e equipe responsável para dar contexto à análise.</p></div></div><div class="help-step"><span>3</span><div><b>Decida</b><p><strong>Aprovar</strong> valida a execução. <strong>Solicitar ajuste</strong> gera a mensagem pronta e abre o WhatsApp. <strong>Reprovar</strong> marca a execução como não aceita.</p></div></div><div class="status-guide"><b>Status</b><div><span class="pill pending">Pendente</span><small>Aguardando análise</small></div><div><span class="pill adjustment_requested">Ajuste solicitado</span><small>Ajuste registrado; envio não confirmado</small></div><div><span class="pill resubmitted">Reenviada</span><small>Nova foto aguardando revisão</small></div><div><span class="pill approved">Aprovada</span><small>Execução validada</small></div><div><span class="pill rejected">Reprovada</span><small>Execução não aceita</small></div></div></div><footer><button data-close class="primary">Entendi</button></footer>');
 }
 function normalizeWhats(value){
   let d=String(value||'').replace(/\D/g,'');
-  if((d.length===10||d.length===11)&&!d.startsWith('55'))d='55'+d;
+  if(d.length===10||d.length===11)d='55'+d;
   return /^55\d{10,11}$/.test(d)?d:'';
 }
 const adjustmentCopy={
-  'Agrupamento de SKUs':'realizar o agrupamento dos SKUs conforme o padrão/planograma, evitando produtos dispersos e melhorando a leitura do shopper.',
+  'Agrupamento de SKUs':'agrupar os produtos conforme o planograma, evitando itens dispersos.',
   'Alinhamento da execução':'alinhar a execução conforme o padrão combinado (organização, frentes e consistência da exposição), garantindo uma apresentação mais uniforme.',
   'Alinhamento da Caixaria':'alinhar a caixaria conforme o padrão (posicionamento/organização), evitando bloqueios visuais e mantendo o ponto de venda mais limpo.',
-  'Aumento de share':'reforçar a ocupação para aumento de share, respeitando o espaço e o planograma, buscando melhor visibilidade e disponibilidade do produto.',
+  'Aumento de share':'melhorar a participação dos produtos na exposição, respeitando o espaço autorizado e o planograma.',
   'Organização da gôndola':'organizar a gôndola (produtos alinhados, frenteados e com melhor visibilidade), mantendo a execução no padrão esperado.',
-  'Volume alto e pouco produto na gôndola':'ajustar o abastecimento: há indício de volume alto fora da gôndola e pouco produto exposto. Por favor, orientar reposição adequada na gôndola.',
+  'Volume alto e pouco produto na gôndola':'repor os produtos na gôndola, considerando o estoque disponível e o espaço autorizado.',
   'Baixo giro':'revisar a execução e a exposição do produto de baixo giro, garantindo visibilidade, organização e melhor oportunidade de saída.',
   'Produto sem preço':'regularizar a precificação do produto, garantindo que o preço fique visível e associado corretamente ao item.',
   'Foto desfocada':'refazer a foto com nitidez, boa iluminação e enquadramento suficiente para validar toda a execução.',
@@ -757,19 +779,8 @@ const adjustmentCopy={
   'Enquadramento inadequado':'refazer a foto com um enquadramento mais aberto e centralizado, permitindo visualizar a execução completa.',
   'Material incorreto':'corrigir o material aplicado e enviar uma nova foto após o ajuste.'
 };
-function buildAdjustmentMessage(x,type,note=''){
-  const loc=[x.network,x.store].filter(Boolean).join(' – ');
-  const alvo=loc+(x.code?' (cód. '+x.code+')':'');
-  const detail=adjustmentCopy[type]||'realizar o ajuste conforme o padrão de execução.';
-  let msg='*Solicitação de ajuste · CIA*\n';
-  msg+='Loja: '+alvo+'\n';
-  msg+='Tarefa: '+x.task+'\n';
-  msg+='Data da foto: '+date(x.captured_at)+'\n';
-  if(x.image_url)msg+='Foto: '+x.image_url+'\n';
-  msg+='\nOlá! Tudo bem? 😊\n\nPor gentileza, poderia orientar o(a) promotor(a) a '+detail;
-  if(note)msg+='\n\nObservação: '+note;
-  msg+='\n\nMuito obrigado(a) pelo apoio!';
-  return msg;
+function buildAdjustmentMessage(x,type,note='',recipient,link){
+  return adjustmentMessage(x,{type,detail:adjustmentCopy[type]||'realizar o ajuste conforme o padrão de execução.',note,recipient,when:reportedWhen(x),link});
 }
 async function saveEvidenceContact(e,phone){
   e.whatsapp=phone;e._metadata={...(e._metadata||{}),whatsapp:phone};
@@ -778,31 +789,53 @@ async function saveEvidenceContact(e,phone){
 }
 function contactPhone(person){return normalizeWhats(person?.whatsapp||person?.phone||'')}
 function openAdjustment(){
-  const x=current();
+  const x=current(),workspace=state.membership?.workspace_id;
   const types=Object.keys(adjustmentCopy);
   const contacts=[
     {key:'promoter',label:'Promotor',name:x.promoter,person:x.promoterContact},
     {key:'supervisor',label:'Supervisor',name:x.supervisor,person:x.supervisorContact}
   ].map(v=>({...v,phone:contactPhone(v.person)}));
-  const available=contacts.filter(v=>v.phone);
-  const r=modal('<header><div><small>SOLICITAR AJUSTE</small><h2>Quem deve receber o ajuste?</h2><p class="modal-sub">Os contatos vêm do Cadastro Mestre do Ambiente. Nenhum número precisa ser digitado.</p></div><button data-close>×</button></header><div class="modal-body adjustment-flow"><div class="recipient-options">'+contacts.map((ct,i)=>'<label class="'+(ct.phone?'':'disabled')+'"><input type="radio" name="recipient" value="'+ct.key+'" '+(ct.phone&&i===contacts.findIndex(x=>x.phone)?'checked':'')+' '+(!ct.phone?'disabled':'')+'><span class="recipient-avatar">'+ct.label[0]+'</span><div><b>'+ct.label+' · '+esc(ct.name||'Não identificado')+'</b><small>'+(ct.phone?'WhatsApp cadastrado':'Sem contato no Cadastro Mestre')+'</small></div></label>').join('')+'</div>'+(!available.length?'<div class="contact-warning"><b>Contato não disponível</b><span>Peça ao Admin para atualizar o Cadastro Mestre deste Ambiente.</span></div>':'')+'<label class="field-label">Tipo de ajuste<select id="adjustType">'+types.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('')+'</select></label><label class="field-label">Observação adicional <textarea id="adjustNote" rows="2" placeholder="Opcional — acrescente apenas se precisar contextualizar algo específico."></textarea></label><div class="message-preview"><div><span>Mensagem pronta</span><button id="copyAdjust" type="button">Copiar</button></div><textarea id="adjustMessage" rows="9" readonly></textarea></div></div><footer><button data-close>Cancelar</button><button id="sendAdjust" class="whatsapp-primary" '+(!available.length?'disabled':'')+'>Salvar ajuste e abrir WhatsApp ↗</button></footer>');
-  const type=r.querySelector('#adjustType'),note=r.querySelector('#adjustNote'),preview=r.querySelector('#adjustMessage');
-  const chosen=()=>{const key=r.querySelector('input[name=recipient]:checked')?.value;return contacts.find(x=>x.key===key)||available[0]};
-  const sync=()=>{const ct=chosen();preview.value=buildAdjustmentMessage(x,type.value,note.value.trim())+(ct?'\n\nDestinatário: '+ct.label+' · '+ct.name:'')};sync();
+  const initial=contacts.find(v=>v.phone)||contacts[0];
+  const r=modal('<header><div><small>WHATSAPP</small><h2>Solicitar ajuste</h2><p class="modal-sub">Escolha o responsável e confira a mensagem antes de enviar.</p></div><button data-close aria-label="Fechar">×</button></header><div class="modal-body adjustment-flow"><div class="adjustment-fields"><h3>1. Destinatário</h3><div class="recipient-options">'+contacts.map(ct=>'<label><input type="radio" name="recipient" value="'+ct.key+'" '+(ct.key===initial.key?'checked':'')+'><span class="recipient-avatar">'+ct.label[0]+'</span><div><b>'+ct.label+' · '+esc(ct.name||'Não identificado')+'</b><small>'+(ct.phone?'WhatsApp cadastrado':'Sem número · é possível copiar a mensagem')+'</small></div></label>').join('')+'</div><h3>2. O que precisa ser corrigido?</h3><label class="field-label">Tipo de ajuste<select id="adjustType">'+types.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('')+'</select></label><label class="field-label">Observação adicional<textarea id="adjustNote" rows="3" placeholder="Ex.: corrigir a exposição da segunda prateleira."></textarea></label></div><div class="message-preview"><div><h3>3. Prévia no WhatsApp</h3><button id="copyAdjust" type="button" disabled>Copiar</button></div><div class="wa-preview-surface"><div id="adjustMessage" class="wa-message-bubble" aria-label="Prévia da mensagem"></div></div><p id="shareStatus" role="status">Gerando link da foto…</p><button id="retryShare" type="button" hidden>Tentar gerar link novamente</button></div></div><footer><button data-close>Cancelar</button><button id="sendAdjust" class="whatsapp-primary" disabled>Registrar ajuste e abrir WhatsApp ↗</button></footer>');
+  r.classList.add('adjustment-modal');
+  const type=r.querySelector('#adjustType'),note=r.querySelector('#adjustNote'),preview=r.querySelector('#adjustMessage'),copy=r.querySelector('#copyAdjust'),send=r.querySelector('#sendAdjust'),status=r.querySelector('#shareStatus'),retry=r.querySelector('#retryShare');
+  let link='',loading=true,sending=false,message='';
+  const chosen=()=>contacts.find(ct=>ct.key===r.querySelector('input[name=recipient]:checked')?.value)||initial;
+  const sync=()=>{
+    const ct=chosen();message=buildAdjustmentMessage(x,type.value,note.value.trim(),ct,link);
+    preview.innerHTML=esc(message).replace(/\*([^*\n]+)\*/g,'<strong>$1</strong>');
+    copy.disabled=loading||sending;
+    copy.textContent=!loading&&!link?'Copiar sem link':'Copiar';
+    send.disabled=loading||sending||!ct.phone||!link;
+    send.title=!ct.phone?'Sem número cadastrado. Copie a mensagem para enviar manualmente.':!link?'Gere o link da foto antes de abrir o WhatsApp.':'O WhatsApp será aberto; você confirma o envio.';
+  };
+  const generate=async()=>{
+    loading=true;link='';retry.hidden=true;status.textContent='Gerando link da foto…';sync();
+    try{
+      if(state.demo)throw Error('Demonstração');
+      const {data,error}=await supabase.functions.invoke('photo-share',{body:{action:'create',evidence_id:x.id,workspace_id:workspace}});
+      if(error||!/^https:\/\/app\.usecia\.com\/#foto=[A-Za-z0-9_-]{22}$/.test(data?.url||''))throw Error('Link indisponível');
+      link=data.url;status.textContent='Link válido por 72 horas. Quem receber o link poderá abrir somente esta foto.';
+    }catch{status.textContent='Não foi possível gerar o link. Tente novamente ou copie a mensagem sem foto.';retry.hidden=false}
+    finally{loading=false;sync()}
+  };
   type.onchange=sync;note.oninput=sync;r.querySelectorAll('input[name=recipient]').forEach(i=>i.onchange=sync);
-  r.querySelector('#copyAdjust').onclick=async()=>{try{await navigator.clipboard.writeText(preview.value);toast('Mensagem copiada')}catch{toast('Não foi possível copiar',true)}};
-  r.querySelector('#sendAdjust').onclick=async()=>{
+  retry.onclick=generate;generate();
+  copy.onclick=async()=>{try{await navigator.clipboard.writeText(message);toast('Mensagem copiada')}catch{toast('Não foi possível copiar',true)}};
+  send.onclick=async()=>{
     const ct=chosen();
-    if(!ct?.phone){toast('Não há contato válido no Cadastro Mestre.',true);return}
-    const msg=buildAdjustmentMessage(x,type.value,note.value.trim());
+    if(!ct?.phone||!link||sending||loading)return;
+    const msg=message,reason=type.value,comment=note.value.trim();
     const url='https://wa.me/'+ct.phone+'?text='+encodeURIComponent(msg);
     const win=window.open('about:blank','_blank');
+    if(win)win.opener=null;
+    sending=true;sync();
     try{
-      await saveCloudDecision(x,'adjustment_requested',type.value,'Destinatário: '+ct.label+' · '+ct.name+(note.value.trim()?' — '+note.value.trim():''));
-      x.status='adjustment_requested';x.history.push('Ajuste enviado ao '+ct.label+' via WhatsApp: '+type.value);persist();
+      await saveCloudDecision(x,'adjustment_requested',reason,'Destinatário: '+ct.label+' · '+ct.name+(comment?' — '+comment:''));
+      x.status='adjustment_requested';x.history.push('Ajuste registrado para '+ct.label+' (envio pelo WhatsApp não confirmado): '+reason);persist();
       if(win)win.location.href=url;else window.location.href=url;
-      r.remove();nextOpen();toast('Ajuste registrado e WhatsApp aberto');render();
-    }catch(err){if(win)win.close();toast(err.message,true)}
+      r.remove();nextOpen();toast('Ajuste registrado. Confirme o envio no WhatsApp.');render();
+    }catch(err){if(win)win.close();toast(err.message,true);sending=false;sync()}
   };
 }
 function openDecision(){
@@ -1458,6 +1491,7 @@ function render(){
   accessDenied('Visualizador indisponível','Seu usuário ou Ambiente não possui acesso ao visualizador de fotos.');
 }
 window.addEventListener('hashchange',()=>{
+  if(location.hash.startsWith('#foto=')){showSharedPhoto();return}
   const publicAnchor=(location.hash||'').replace('#','');
   if(!state.membership&&['produto','como-funciona','demonstracao','para-quem','servicos'].includes(publicAnchor))return;
   if(state.membership)render();else renderPublic();
