@@ -18,7 +18,7 @@ function fakeSupabase(){
  const objects=new Map();let serial=0,failDownload=false,failInsert=false;
  class Query{
   constructor(table){this.table=table;this.filters=[];this.mode='select';this.bounds=[0,Infinity];this.one=false;}
-  select(){return this}eq(k,v){this.filters.push(r=>r[k]===v);return this}in(k,vs){this.filters.push(r=>vs.includes(r[k]));return this}
+  select(){return this}eq(k,v){this.filters.push(r=>k.startsWith('metadata->>')?r.metadata?.[k.slice(11)]===v:r[k]===v);return this}is(k,v){return this.eq(k,v)}in(k,vs){this.filters.push(r=>vs.includes(r[k]));return this}
   order(){return this}range(a,b){this.bounds=[a,b];return this}single(){this.one=true;return this}
   insert(x){this.mode='insert';this.payload=Array.isArray(x)?x:[x];return this}
   update(x){this.mode='update';this.payload=x;return this}
@@ -73,13 +73,19 @@ test('cross-format screening: same known hash or unresolved legacy date blocked;
  assert.equal(possibleCrossFormatConflicts(row,[{...e,metadata:{image_sha256:'f'.repeat(64)}}],'-03:00').length,0);
  assert.equal(possibleCrossFormatConflicts(row,[{...e,id:'new'}],'-03:00').length,0);
 });
-test('preflight blocks mismatched environment and missing PDV or ambiguous promoter',async()=>{
+test('preflight preserves source information without master registration and never links mismatched environments',async()=>{
  const f=fakeSupabase();
- await assert.rejects(()=>preflightPptx(f.supabase,workspace,'OTHER',fixture()),/Ambiente/);
- f.db.stores=[];assert.equal((await preflightPptx(f.supabase,workspace,'QA',fixture())).problems.length,2);
+ const different=await preflightPptx(f.supabase,workspace,'OTHER',fixture());
+ assert.equal(different.problems.length,0);assert.equal(different.rows.length,2);assert.equal(different.rows[0].storeId,null);assert.equal(different.rows[0].promoterId,null);
+ f.db.stores=[];const missing=await preflightPptx(f.supabase,workspace,'QA',fixture());assert.equal(missing.problems.length,0);assert.equal(missing.rows[0].storeId,null);
  f.db.stores.push({id:storeId,workspace_id:workspace,active:true,code:'100',name:'LOJA TESTE'});
  f.db.people.push({...f.db.people[0],id:'other'});
- assert.match((await preflightPptx(f.supabase,workspace,'QA',fixture())).problems[0],/colaborador/);
+ const ambiguous=await preflightPptx(f.supabase,workspace,'QA',fixture());assert.equal(ambiguous.rows[0].storeId,storeId);assert.equal(ambiguous.rows[0].promoterId,null);assert.ok(ambiguous.warnings.length);
+});
+test('import external report without master links and reimport idempotently',async()=>{
+ const f=fakeSupabase(),report=fixture();report.environment='EXTERNAL';for(const r of report.rows){r.environment='EXTERNAL';r.store='REDE A - LOJA B';}
+ const a={...args(f,report),operationId:null};assert.deepEqual(await persistPptx(a),{imported:2,duplicates:0});const e=f.db.evidences[0];assert.equal(e.store_id,null);assert.equal(e.promoter_id,null);assert.equal(e.operation_id,null);assert.equal(e.metadata.source_environment,'EXTERNAL');assert.equal(e.metadata.network,'REDE A');assert.equal(e.metadata.network_origin,'inferred_store_name');
+ assert.deepEqual(await persistPptx(a),{imported:0,duplicates:2});
 });
 test('simulated storage and database: verified import, history, repeat without duplicate and original metadata',async()=>{
  const f=fakeSupabase(),a=args(f);
