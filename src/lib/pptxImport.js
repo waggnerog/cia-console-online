@@ -19,8 +19,9 @@ function exactMatches(xs,key,value){return xs.filter(x=>normalize(x[key])===norm
 async function existingById(supabase,workspace,ids){
  const out=new Map();for(const group of batches(ids))for(const e of must(await supabase.from('evidences').select('id,store_id,promoter_id,operation_id,import_id,storage_path,metadata,captured_at').eq('workspace_id',workspace).in('id',group)))out.set(e.id,e);return out;
 }
+const captured=(row,offset)=>row.localDate.length===10?null:new Date(row.localDate+offset).toISOString();
 function verifyExisting(row,e,offset,operationId){
- if(!e||e.store_id!==row.storeId||e.promoter_id!==row.promoterId||e.operation_id!==operationId||e.storage_path!==row.path||e.metadata?.pptx_fingerprint!==row.fingerprint||e.metadata?.image_sha256!==row.imageHash||Date.parse(e.captured_at)!==Date.parse(row.localDate+offset))fail('Registro existente conflitante no slide '+row.slide+'.');
+ if(!e||e.store_id!==row.storeId||e.promoter_id!==row.promoterId||e.operation_id!==operationId||e.storage_path!==row.path||e.metadata?.pptx_fingerprint!==row.fingerprint||e.metadata?.image_sha256!==row.imageHash||(row.localDate.length===10?e.captured_at!==null:Date.parse(e.captured_at)!==Date.parse(row.localDate+offset)))fail('Registro existente conflitante no slide '+row.slide+'.');
 }
 export async function preflightPptx(supabase,workspace,workspaceName,report){
  validateEmbeddedReport(report);
@@ -85,8 +86,8 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
   const {error:insertErr}=await supabase.from('evidences').insert(pending.map(r=>({
    id:r.id,workspace_id:workspace,operation_id:operationId,store_id:r.storeId,promoter_id:r.promoterId,import_id:imp.id,
    // Existing RLS and check constraint use csv_import as the generic imported source.
-   source:'csv_import',status:'pending',storage_path:r.path,original_file_name:'slide-'+r.slide+(r.mime==='image/jpeg'?'.jpg':'.png'),captured_at:new Date(r.localDate+offset).toISOString(),
-   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_local_day:r.localDate.slice(0,10),source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,network_origin:r.networkOrigin,region:r.region,store_link_status:r.storeId?'linked':'unlinked',promoter_link_status:r.promoterId?'linked':'unlinked'}
+   source:'csv_import',status:'pending',storage_path:r.path,original_file_name:'slide-'+r.slide+(r.mime==='image/jpeg'?'.jpg':'.png'),captured_at:captured(r,offset),
+   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_local_day:r.localDate.slice(0,10),source_time_precision:r.localDate.length===10?'date':r.rawDate.split(' ').pop().length===5?'minute':'second',source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,network_origin:r.networkOrigin,region:r.region,store_link_status:r.storeId?'linked':'unlinked',promoter_link_status:r.promoterId?'linked':'unlinked'}
   })));
   // UUID primary key prevents duplicates even if two users race. Verify server rows,
   // including after ambiguous transport errors, before claiming completion.
