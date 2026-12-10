@@ -152,3 +152,24 @@ test('BKO zoom uses a scrollable canvas and reset restores the full frame',()=>{
  assert.equal(photoGeometry(0,402,960,1280),null);
  assert.equal(photoGeometry(714,402,0,0),null);
 });
+
+
+test('BKO expanded view fits the same original at desktop and mobile sizes, then restores normal fit',()=>{
+ for(const [w,h] of [[960,1280],[1440,1080],[6000,400]]){
+  for(const angle of [0,90,180,270]){
+   const normal=photoGeometry(640,420,w,h,angle);
+   const expanded=photoGeometry(1828,980,w,h,angle);
+   const mobile=photoGeometry(322,680,w,h,angle);
+   assert.ok(expanded.width>=normal.width);
+   assert.ok(expanded.height>=normal.height);
+   for(const [g,vw,vh] of [[expanded,1828,980],[mobile,322,680]]){
+    const swap=angle===90||angle===270;
+    assert.ok((swap?g.height:g.width)<=vw+1e-7);
+    assert.ok((swap?g.width:g.height)<=vh+1e-7);
+    assert.equal(g.canvasWidth,vw);
+    assert.equal(g.canvasHeight,vh);
+   }
+   assert.deepEqual(photoGeometry(640,420,w,h,angle),normal);
+  }
+ }
+});

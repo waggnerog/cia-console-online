@@ -78,7 +78,7 @@ function viewer(x){
   const actions=canAnalyze()
     ? '<div class="decision-dock" aria-label="Decisão da execução"><div class="decision-copy"><small>3 · DECIDA</small><b>Qual é o resultado desta execução?</b></div><button data-action="approve" class="approve"><span class="decision-icon">✓</span><span><b>Aprovar</b><small>Execução correta</small></span><kbd>A</kbd></button><button data-action="adjust" class="adjust"><span class="decision-icon">↗</span><span><b>Solicitar ajuste</b><small>Corrigir via WhatsApp</small></span><kbd>J</kbd></button><button data-action="reject" class="reject"><span class="decision-icon">×</span><span><b>Reprovar</b><small>Execução não aceita</small></span><kbd>R</kbd></button></div>'
     : '<div class="readonly-dock"><b>Modo acompanhamento</b><span>Seu perfil pode acompanhar a execução e os relatórios, mas não tomar decisões.</span></div>';
-  return '<div class="viewer-head"><div class="viewer-title"><small>2 · CONFIRA A EXECUÇÃO</small><b title="'+esc(x.store)+'">'+esc(x.store)+'</b><span class="viewer-meta">'+esc(reportedWhen(x))+' · '+esc(x.task)+'</span></div><div class="photo-tools"><button data-z="out" aria-label="Reduzir zoom">−</button><span data-zoom-label aria-live="polite">'+Math.round(state.zoom*100)+'%</span><button data-z="in" aria-label="Aumentar zoom">+</button><button data-z="rotate" aria-label="Girar foto">↻</button><button data-z="fit" title="Mostrar a foto inteira, sem recorte">Foto inteira</button></div></div><div class="photo-stage"><button data-nav="-1" aria-label="Execução anterior">‹</button><div class="photo-viewport" tabindex="0" aria-label="Foto da execução; amplie para explorar detalhes"><div class="photo-canvas"><img src="'+esc(x.image_url)+'" alt="Foto da execução '+esc(x.task)+' em '+esc(x.store)+'"><span class="photo-feedback" role="status">Carregando foto…</span></div></div><button data-nav="1" aria-label="Próxima execução">›</button></div>'+actions;
+  return '<div class="viewer-head"><div class="viewer-title"><small>2 · CONFIRA A EXECUÇÃO</small><b title="'+esc(x.store)+'">'+esc(x.store)+'</b><span class="viewer-meta">'+esc(reportedWhen(x))+' · '+esc(x.task)+'</span></div><div class="photo-tools"><button data-z="out" aria-label="Reduzir zoom">−</button><span data-zoom-label aria-live="polite">'+Math.round(state.zoom*100)+'%</span><button data-z="in" aria-label="Aumentar zoom">+</button><button data-z="rotate" aria-label="Girar foto">↻</button><button data-z="fit" title="Mostrar a foto inteira, sem recorte">Foto inteira</button><button type="button" class="photo-expand-btn" data-photo-expand aria-haspopup="dialog" aria-expanded="false" title="Expandir foto"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg><span>Expandir</span></button></div></div><div class="photo-stage"><button data-nav="-1" aria-label="Execução anterior">‹</button><div class="photo-viewport" tabindex="0" aria-label="Foto da execução; amplie para explorar detalhes"><div class="photo-canvas"><img src="'+esc(x.image_url)+'" alt="Foto da execução '+esc(x.task)+' em '+esc(x.store)+'"><span class="photo-feedback" role="status">Carregando foto…</span></div></div><button data-nav="1" aria-label="Próxima execução">›</button></div>'+actions;
 }
 function analysis(x){
   return '<div class="analysis-scroll"><div class="analysis-title"><div><small>CONTEXTO DA EXECUÇÃO</small><b>Informações para decidir com segurança</b></div><span class="pill '+x.status+'">'+statusLabel[x.status]+'</span></div>'+
@@ -670,8 +670,48 @@ function bindPhoto(){
   photoObserver=new ResizeObserver(()=>{if(viewport.isConnected)layoutPhoto(false)});
   photoObserver.observe(viewport);
 }
+// Reuse the existing photo, toolbar and observer in a native modal (no duplicate image).
+function openExpandedPhoto(){
+  const viewer=document.querySelector('.execution-workspace .viewer');
+  const head=viewer?.querySelector('.viewer-head'),stage=viewer?.querySelector('.photo-stage');
+  const button=head?.querySelector('[data-photo-expand]');
+  if(!viewer||!head||!stage||!button||viewer.querySelector('.photo-expanded-dialog'))return;
+  const dialog=document.createElement('dialog');
+  dialog.className='photo-expanded-dialog';
+  dialog.setAttribute('aria-label','Visualização ampliada da foto');
+  const label=button.querySelector('span'),icon=button.querySelector('path');
+  const setExpanded=expanded=>{
+    button.setAttribute('aria-expanded',String(expanded));
+    button.title=expanded?'Fechar visualização ampliada (Esc)':'Expandir foto';
+    label.textContent=expanded?'Fechar':'Expandir';
+    icon.setAttribute('d',expanded?'M3 8h5V3M21 8h-5V3M16 21v-5h5M8 21v-5H3':'M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5');
+  };
+  const restore=()=>{
+    if(!dialog.isConnected)return;
+    viewer.prepend(head,stage);
+    dialog.remove();
+    setExpanded(false);
+    state.zoom=1;
+    layoutPhoto(true);
+    button.focus({preventScroll:true});
+  };
+  viewer.append(dialog);
+  dialog.append(head,stage);
+  dialog.addEventListener('close',restore,{once:true});
+  setExpanded(true);
+  state.zoom=1;
+  try{dialog.showModal()}catch(error){restore();console.warn('Não foi possível expandir a foto',error);return}
+  layoutPhoto(true);
+  button.focus({preventScroll:true});
+}
+function toggleExpandedPhoto(){
+  const dialog=document.querySelector('.photo-expanded-dialog[open]');
+  if(dialog){dialog.close();return}
+  openExpandedPhoto();
+}
 function bindReview(){
   bindPhoto();
+  document.querySelector('[data-photo-expand]')?.addEventListener('click',toggleExpandedPhoto);
   document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{state.queue=b.dataset.q;render()});
   document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{state.selected=b.dataset.id;state.zoom=1;state.rotation=0;if(innerWidth<900)state.mobile='viewer';render()});
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.mobile=b.dataset.tab;render()});
@@ -682,7 +722,7 @@ function bindReview(){
   document.querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>navigate(+b.dataset.nav));
   document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>zoom(b.dataset.z));
 }
-function navigate(d){const a=list();if(!a.length)return;let i=a.findIndex(x=>x.id===state.selected);state.selected=a[(Math.max(i,0)+d+a.length)%a.length].id;state.zoom=1;state.rotation=0;render()}
+function navigate(d){const a=list();if(!a.length)return;const expanded=!!document.querySelector('.photo-expanded-dialog[open]');let i=a.findIndex(x=>x.id===state.selected);state.selected=a[(Math.max(i,0)+d+a.length)%a.length].id;state.zoom=1;state.rotation=0;render();if(expanded)openExpandedPhoto()}
 function zoom(a){if(a==='in')state.zoom=Math.min(2.4,state.zoom+.15);if(a==='out')state.zoom=Math.max(.5,state.zoom-.15);if(a==='rotate')state.rotation=(state.rotation+90)%360;if(a==='fit'){state.zoom=1;state.rotation=0}layoutPhoto(true)}
 function nextOpen(){const n=state.rows.find(x=>x.status==='pending'||x.status==='resubmitted');if(n){state.selected=n.id;state.zoom=1;state.rotation=0}}
 async function decision(a){
@@ -1424,6 +1464,12 @@ window.addEventListener('hashchange',()=>{
 });
 window.addEventListener('keydown',e=>{
   if(routeName()!=='execucao'||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||document.querySelector('.modal-root'))return;
+  if(document.querySelector('.photo-expanded-dialog[open]')){
+    // Let arrows pan the zoomed image when its viewport has focus.
+    if(state.zoom>1&&document.activeElement?.classList.contains('photo-viewport'))return;
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();navigate(e.key==='ArrowRight'?1:-1)}
+    return; // Never approve/reject via shortcuts while inspecting an enlarged photo.
+  }
   if(e.key==='ArrowRight'){navigate(1);return}
   if(e.key==='ArrowLeft'){navigate(-1);return}
   if(!canAnalyze())return;
