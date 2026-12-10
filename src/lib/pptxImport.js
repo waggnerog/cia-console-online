@@ -37,7 +37,7 @@ export async function preflightPptx(supabase,workspace,workspaceName,report){
   if(r.blob.size>20*1024*1024){problems.push('Slide '+r.slide+': imagem excede o limite de 20 MB.');continue}
   const registered=s.length===1?normalize(String(s[0].name).replace(/^[A-Za-z0-9][A-Za-z0-9._-]*\s+[-–:]\s+/,'')):'';
   const match=sameOrigin&&s.length===1&&[normalize(r.store),normalize(r.clientStore)].includes(registered)?s[0]:null;
-  const promoter=sameOrigin&&p.length===1?p[0]:null;
+  const promoter=match&&p.length===1?p[0]:null;
   const parts=String(r.store).split(/\s+[-–]\s+/).map(x=>x.trim()).filter(Boolean);
   const inferredNetwork=parts.length>1?parts[0]:null;
   if(!match)warnings.push('Slide '+r.slide+': PDV '+r.code+' mantido conforme relatório, sem vínculo no Cadastro Mestre.');
