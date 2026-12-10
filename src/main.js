@@ -479,14 +479,14 @@ async function loadCloudRows(){
       image=signed?.signedUrl||'';
     }
     return {
-      id:row.id,client:row.operation?.client_name||'Cliente',operation:row.operation?.name||'Operação',
-      store:row.store?.name||'Loja',code:row.store?.code||'',task:row.task?.title||row.metadata?.task||'Execução',
+      id:row.id,client:row.metadata?.source_format==='pptx'?(row.metadata.source_environment||'Origem não informada'):(row.operation?.client_name||'Cliente'),operation:row.operation?.name||(row.metadata?.source_format==='pptx'?'Relatório importado':'Operação'),
+      store:row.metadata?.source_format==='pptx'?(row.metadata.source_store_name||row.store?.name||'Loja não informada'):(row.store?.name||'Loja'),code:row.metadata?.source_format==='pptx'?(row.metadata.source_store_code||row.store?.code||''):(row.store?.code||''),task:row.task?.title||row.metadata?.task||'Execução',
       promoter:row.metadata?.source_format==='pptx'?(row.metadata?.promoter||'—'):(state.assignmentMap.get(String(row.store?.id))?.promoter?.full_name||row.metadata?.promoter||'—'),
       supervisor:row.metadata?.source_format==='pptx'?'—':(state.assignmentMap.get(String(row.store?.id))?.supervisor?.full_name||row.metadata?.supervisor||'—'),
       promoterContact:row.metadata?.source_format==='pptx'?null:(state.assignmentMap.get(String(row.store?.id))?.promoter||null),
       supervisorContact:row.metadata?.source_format==='pptx'?null:(state.assignmentMap.get(String(row.store?.id))?.supervisor||null),
       whatsapp:row.metadata?.source_format==='pptx'?'':(state.assignmentMap.get(String(row.store?.id))?.supervisor?.whatsapp||state.assignmentMap.get(String(row.store?.id))?.supervisor?.phone||''),
-      network:row.store?.network||row.metadata?.network||'—',region:row.store?.region||row.metadata?.region||'—',source:row.metadata?.source_format==='pptx'?'pptx_import':row.source,status:row.status,
+      network:row.metadata?.source_format==='pptx'?(row.metadata.network||'Não informada'):(row.store?.network||row.metadata?.network||'—'),region:row.metadata?.source_format==='pptx'?(row.metadata.uf||row.metadata.region||'—'):(row.store?.region||row.metadata?.region||'—'),source:row.metadata?.source_format==='pptx'?'pptx_import':row.source,status:row.status,
       captured_at:row.captured_at||row.uploaded_at,image_url:image||(row.metadata?.source_format==='pptx'?'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22640%22 height=%22480%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22%3EFoto indisponivel%3C/text%3E%3C/svg%3E':imgs[0]),
       criteria:row.metadata?.criteria||{product:false,display:false,material:false,price:false,organization:false,quality:false},
       history:row.metadata?.history||['Execução recebida'],reviews:reviewMap.get(row.id)||[],_metadata:row.metadata||{}
