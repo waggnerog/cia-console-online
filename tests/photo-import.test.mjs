@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {adjustmentMessage} from '../src/lib/adjustmentMessage.js';
 import {photoGeometry} from '../src/lib/photoGeometry.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -172,4 +173,27 @@ test('BKO expanded view fits the same original at desktop and mobile sizes, then
    assert.deepEqual(photoGeometry(640,420,w,h,angle),normal);
   }
  }
+});
+
+
+test('WhatsApp message uses a short photo link, clear labels and direct instructions for promoter',()=>{
+ const link='https://app.usecia.com/#foto=ABCDEFGHIJKLMNOPQRSTUV';
+ const msg=adjustmentMessage({store:'ASSAI - LONDRINA',code:'3200',task:'Fotos depois',promoter:'JOÃO VITOR'},{type:'Produto sem preço',detail:'regularizar o preço.',note:'Segunda prateleira.',recipient:{key:'promoter',name:'JOÃO VITOR'},when:'08/12/2026 17:49:55',link});
+ assert.match(msg,/Olá, João!/);
+ assert.ok(msg.includes('*Loja:* ASSAI - LONDRINA (PDV 3200)'));
+ assert.ok(msg.includes('*Data da foto:* 08/12/2026 17:49:55'));
+ assert.ok(msg.includes('*Foto para conferência:*\n'+link));
+ assert.ok(msg.includes('Por favor, regularizar o preço.'));
+ assert.ok(!msg.includes('Destinatário:'));
+ assert.ok(!msg.includes('oriente a equipe'));
+ assert.equal(msg.split(link).length,2);
+});
+test('WhatsApp supervisor message identifies promoter and does not invent dates or links',()=>{
+ const msg=adjustmentMessage({store:'Loja B',task:'Ponta de gôndola',promoter:'Ana'},{type:'Organização da gôndola',detail:'organizar a gôndola.',recipient:{key:'supervisor',name:'—'},when:'Data não informada'});
+ assert.ok(msg.includes('Olá! Tudo bem?'));
+ assert.ok(msg.includes('*Promotor:* Ana'));
+ assert.ok(msg.includes('oriente a equipe a organizar'));
+ assert.ok(!msg.includes('https://'));
+ assert.ok(!msg.includes('undefined'));
+ assert.ok(msg.includes('Data não informada'));
 });
