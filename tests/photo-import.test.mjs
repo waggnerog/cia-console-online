@@ -118,3 +118,5 @@ test('simulated cross-format conflict: no new evidence or import history on ambi
 });
 
 test('pilot stays isolated from all other workspaces',()=>{assert.equal(isPptxPilot(PPTX_PILOT_WORKSPACE),true);assert.equal(isPptxPilot('customer-workspace'),false);assert.equal(isPptxPilot(undefined),false);const f=fixture(1);f.rows[0].code='TESTE-001';assert.equal(validateEmbeddedReport(f).rows.length,1);});
+
+test('date-only external photo keeps capture time null and original day',async()=>{const f=fakeSupabase(),report=fixture(1);report.rows[0].localDate='2026-12-08';report.rows[0].rawDate='08/12/2026';const a=args(f,report);assert.deepEqual(await persistPptx(a),{imported:1,duplicates:0});assert.equal(f.db.evidences[0].captured_at,null);assert.equal(f.db.evidences[0].metadata.source_time_precision,'date');assert.equal(f.db.evidences[0].metadata.source_local_day,'2026-12-08');assert.deepEqual(await persistPptx(a),{imported:0,duplicates:1});});
