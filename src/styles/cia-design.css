@@ -4320,3 +4320,66 @@ body:not(.public-mode) .execution-workspace .context-grid>div:nth-child(4) b{
   body:not(.public-mode) .execution-workspace .photo-stage>button:first-child{left:2px}
   body:not(.public-mode) .execution-workspace .photo-stage>button:last-child{right:2px}
 }
+
+
+/* BKO: expanded photo inspection, with the original image and existing controls. */
+body:not(.public-mode) .execution-workspace .photo-tools .photo-expand-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  padding:0 10px;
+  font-weight:700;
+  background:#eaf1f8!important;
+  color:#173c60!important;
+  border-color:#b9cddd!important;
+}
+body:not(.public-mode) .execution-workspace .photo-expand-btn span{
+  min-width:0;
+  font-family:inherit!important;
+  font-size:12px!important;
+  color:inherit!important;
+}
+body:not(.public-mode) .execution-workspace .photo-expand-btn:focus-visible{
+  outline:2px solid #2563eb;
+  outline-offset:2px;
+}
+body:not(.public-mode) .execution-workspace .photo-expanded-dialog[open]{
+  position:fixed;
+  inset:0;
+  width:100vw;
+  height:100vh;
+  height:100dvh;
+  max-width:none;
+  max-height:none;
+  box-sizing:border-box;
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  display:grid;
+  grid-template-rows:auto minmax(0,1fr);
+  overflow:hidden;
+  background:#171b20;
+}
+body:not(.public-mode) .execution-workspace .photo-expanded-dialog::backdrop{
+  background:#171b20;
+}
+body:not(.public-mode) .execution-workspace .photo-expanded-dialog .viewer-head{
+  padding:10px 16px!important;
+  flex-wrap:wrap;
+}
+body:not(.public-mode) .execution-workspace .photo-expanded-dialog .photo-viewport{
+  inset:8px 46px;
+}
+body:not(.public-mode) .execution-workspace .photo-expanded-dialog .photo-tools button{
+  min-height:36px;
+}
+@media(max-width:600px){
+  body:not(.public-mode) .execution-workspace .photo-expanded-dialog .viewer-head{
+    padding:8px!important;
+  }
+  body:not(.public-mode) .execution-workspace .photo-expanded-dialog .photo-viewport{
+    inset:6px 34px;
+  }
+}
