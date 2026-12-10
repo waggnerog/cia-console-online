@@ -34,15 +34,15 @@ state.selected=(state.rows.find(x=>x.status==='pending')||state.rows[0]||{}).id|
 const app=document.getElementById('app'), toastRoot=document.getElementById('toastRoot');
 let sessionGuardTimer=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const time=v=>new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(v));
-const date=v=>new Intl.DateTimeFormat('pt-BR').format(new Date(v));
+const time=v=>!v||/^\d{4}-\d{2}-\d{2}$/.test(String(v))?'Horário não informado':new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit'}).format(new Date(v));
+const date=v=>!v?'Data não informada':/^\d{4}-\d{2}-\d{2}$/.test(String(v))?String(v).split('-').reverse().join('/'):new Intl.DateTimeFormat('pt-BR').format(new Date(v));
 const persist=()=>{if(DEV_DEMO||state.demo)localStorage.setItem('cia-evidencias-demo',JSON.stringify(state.rows))};
 const current=()=>state.rows.find(x=>x.id===state.selected)||state.rows[0]||null;
 function operationContext(){
   const rows=state.rows||[];
   if(!rows.length)return {client:state.workspace?.name||'Ambiente',operation:'Sem execuções',period:'Aguardando dados'};
   const countBy=(key)=>{const m=new Map();for(const r of rows){const v=String(r?.[key]||'').trim();if(v)m.set(v,(m.get(v)||0)+1)}return [...m.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0]||''};
-  const dates=rows.map(r=>new Date(r.captured_at)).filter(d=>!Number.isNaN(d.getTime())).sort((a,b)=>a-b);
+  const dates=rows.map(r=>new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(r.captured_at))?r.captured_at+'T12:00:00':r.captured_at||'invalid')).filter(d=>!Number.isNaN(d.getTime())).sort((a,b)=>a-b);
   let period='Período sem data';
   if(dates.length){
     const first=dates[0],last=dates[dates.length-1];
@@ -65,7 +65,7 @@ function toast(msg,bad){const el=document.createElement('div');el.className='toa
 function list(){let a=state.rows.slice();if(state.queue!=='all')a=a.filter(x=>x.status===state.queue);if(state.search){const q=state.search.toLowerCase();a=a.filter(x=>[x.store,x.task,x.promoter,x.network].some(v=>String(v||'').toLowerCase().includes(q)))}if(state.source!=='all')a=a.filter(x=>x.source===state.source);if(state.network!=='all')a=a.filter(x=>x.network===state.network);return a}
 function metrics(){const c=s=>state.rows.filter(x=>x.status===s).length;return {all:state.rows.length,pending:c('pending'),approved:c('approved'),adjust:c('adjustment_requested'),rejected:c('rejected')}}
 function qcard(x){
-  return '<button class="qcard '+(x.id===state.selected?'selected':'')+'" data-id="'+x.id+'"><img src="'+x.image_url+'" alt=""><span><b>'+esc(x.store)+'</b><small>'+esc(x.task)+'</small><em>'+esc(x.promoter)+' · '+time(x.captured_at)+'</em><i>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'PPTX':'CSV')+'</i></span><strong class="queue-status '+x.status+'">'+statusLabel[x.status]+'</strong></button>';
+  return '<button class="qcard '+(x.id===state.selected?'selected':'')+'" data-id="'+x.id+'"><img src="'+x.image_url+'" alt=""><span><b>'+esc(x.store)+'</b><small>'+esc(x.task)+'</small><em>'+esc(x.promoter)+' · '+(x.source==='pptx_import'?esc(x._metadata?.source_time_precision==='date'?'Horário não informado':x._metadata?.source_date?.split(' ')[1]||time(x.captured_at)):time(x.captured_at))+'</em><i>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'PPTX':'CSV')+'</i></span><strong class="queue-status '+x.status+'">'+statusLabel[x.status]+'</strong></button>';
 }
 function viewer(x){
   const actions=canAnalyze()
@@ -75,8 +75,8 @@ function viewer(x){
 }
 function analysis(x){
   return '<div class="analysis-scroll"><div class="analysis-title"><div><small>CONTEXTO DA EXECUÇÃO</small><b>Informações para decidir com segurança</b></div><span class="pill '+x.status+'">'+statusLabel[x.status]+'</span></div>'+
-  '<section class="context-identity"><div class="context-eyebrow">LOJA</div><div class="store-identity"><div><b>'+esc(x.store)+'</b><span>'+esc(x.network)+' · '+esc(x.region||'—')+'</span></div><code>'+esc(x.code||'—')+'</code></div></section>'+
-  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>Cliente</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>Capturada em</span><b>'+date(x.captured_at)+' · '+time(x.captured_at)+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'Importação PPTX':'Importação CSV')+'</b></div></div></section>'+
+  '<section class="context-identity"><div class="context-eyebrow">LOJA</div><div class="store-identity"><div><b>'+esc(x.store)+'</b><span>'+esc(x.network)+(x._metadata?.network_origin==='inferred_store_name'?' (inferida)':'')+' · '+esc(x._metadata?.city||x.region||'—')+(x._metadata?.city&&x._metadata?.uf?' / '+esc(x._metadata.uf):'')+'</span></div><code>'+esc(x.code||'—')+'</code></div></section>'+
+  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>'+(x.source==='pptx_import'?'Ambiente de origem':'Cliente')+'</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>'+(x.source==='pptx_import'?'Data no relatório':'Capturada em')+'</span><b>'+(x.source==='pptx_import'?esc(x._metadata?.source_date||date(x.captured_at))+(x._metadata?.source_time_precision==='date'?' · Horário não informado':''):date(x.captured_at)+' · '+time(x.captured_at))+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'Importação PPTX':'Importação CSV')+'</b></div></div></section>'+
   '<section class="context-group"><h3>Equipe responsável</h3><div class="people-list"><div><span class="person-avatar">P</span><div><span>Promotor</span><b>'+esc(x.promoter)+'</b><small>'+(contactPhone(x.promoterContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div><div><span class="person-avatar">S</span><div><span>Supervisor</span><b>'+esc(x.supervisor)+'</b><small>'+(contactPhone(x.supervisorContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div></div></section>'+
   '<details class="history-card"><summary>Histórico da execução <span>'+x.history.length+'</span></summary><ol>'+x.history.slice().reverse().map(h=>'<li>'+esc(h)+'</li>').join('')+'</ol></details></div>';
 }
@@ -487,7 +487,7 @@ async function loadCloudRows(){
       supervisorContact:row.metadata?.source_format==='pptx'?null:(state.assignmentMap.get(String(row.store?.id))?.supervisor||null),
       whatsapp:row.metadata?.source_format==='pptx'?'':(state.assignmentMap.get(String(row.store?.id))?.supervisor?.whatsapp||state.assignmentMap.get(String(row.store?.id))?.supervisor?.phone||''),
       network:row.metadata?.source_format==='pptx'?(row.metadata.network||'Não informada'):(row.store?.network||row.metadata?.network||'—'),region:row.metadata?.source_format==='pptx'?(row.metadata.uf||row.metadata.region||'—'):(row.store?.region||row.metadata?.region||'—'),source:row.metadata?.source_format==='pptx'?'pptx_import':row.source,status:row.status,
-      captured_at:row.captured_at||row.uploaded_at,image_url:image||(row.metadata?.source_format==='pptx'?'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22640%22 height=%22480%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22%3EFoto indisponivel%3C/text%3E%3C/svg%3E':imgs[0]),
+      captured_at:row.metadata?.source_format==='pptx'?(row.captured_at||row.metadata?.source_local_day||null):(row.captured_at||row.uploaded_at),image_url:image||(row.metadata?.source_format==='pptx'?'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22640%22 height=%22480%22%3E%3Crect width=%22100%25%22 height=%22100%25%22 fill=%22%23eee%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22%3EFoto indisponivel%3C/text%3E%3C/svg%3E':imgs[0]),
       criteria:row.metadata?.criteria||{product:false,display:false,material:false,price:false,organization:false,quality:false},
       history:row.metadata?.history||['Execução recebida'],reviews:reviewMap.get(row.id)||[],_metadata:row.metadata||{}
     }
