@@ -3,6 +3,7 @@ import { openPptxImport } from './lib/pptxImport.js';
 import { modelsFor,requireModel,legacySourceDay,possibleLegacyConflict,isPptxPilot } from './lib/importModels.js';
 import './styles/evidencias.css';
 import './styles/cia-design.css';
+import { photoGeometry } from './lib/photoGeometry.js';
 
 const SB_URL = import.meta.env.VITE_SUPABASE_URL || 'https://naaqdwjtastjnckizfqd.supabase.co';
 const SB_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_YzXtLMPE--5I7yvxkOgikQ_eYZ13h4V';
@@ -64,19 +65,25 @@ async function logoutUser(){
 function toast(msg,bad){const el=document.createElement('div');el.className='toast'+(bad?' bad':'');el.textContent=msg;toastRoot.append(el);setTimeout(()=>el.remove(),2400)}
 function list(){let a=state.rows.slice();if(state.queue!=='all')a=a.filter(x=>x.status===state.queue);if(state.search){const q=state.search.toLowerCase();a=a.filter(x=>[x.store,x.task,x.promoter,x.network].some(v=>String(v||'').toLowerCase().includes(q)))}if(state.source!=='all')a=a.filter(x=>x.source===state.source);if(state.network!=='all')a=a.filter(x=>x.network===state.network);return a}
 function metrics(){const c=s=>state.rows.filter(x=>x.status===s).length;return {all:state.rows.length,pending:c('pending'),approved:c('approved'),adjust:c('adjustment_requested'),rejected:c('rejected')}}
+function reportedWhen(x){
+  const raw=x.source==='pptx_import'?x._metadata?.source_date:null;
+  if(raw)return String(raw)+(x._metadata?.source_time_precision==='date'?' · Horário não informado':'');
+  if(!x.captured_at||!Number.isFinite(Date.parse(x.captured_at)))return 'Data não informada';
+  return date(x.captured_at)+' · '+time(x.captured_at);
+}
 function qcard(x){
-  return '<button class="qcard '+(x.id===state.selected?'selected':'')+'" data-id="'+x.id+'"><img src="'+x.image_url+'" alt=""><span><b>'+esc(x.store)+'</b><small>'+esc(x.task)+'</small><em>'+esc(x.promoter)+' · '+(x.source==='pptx_import'?esc(x._metadata?.source_time_precision==='date'?'Horário não informado':x._metadata?.source_date?.split(' ')[1]||time(x.captured_at)):time(x.captured_at))+'</em><i>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'PPTX':'CSV')+'</i></span><strong class="queue-status '+x.status+'">'+statusLabel[x.status]+'</strong></button>';
+  return '<button class="qcard '+(x.id===state.selected?'selected':'')+'" data-id="'+esc(x.id)+'"><img src="'+esc(x.image_url)+'" alt=""><span><b title="'+esc(x.store)+'">'+esc(x.store)+'</b><small>'+esc(x.task)+'</small><em title="'+esc(x.promoter)+'">'+esc(x.promoter)+'</em><i class="queue-date">'+esc(reportedWhen(x))+'</i><i>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'PPTX':'CSV')+'</i></span><strong class="queue-status '+x.status+'">'+statusLabel[x.status]+'</strong></button>';
 }
 function viewer(x){
   const actions=canAnalyze()
     ? '<div class="decision-dock" aria-label="Decisão da execução"><div class="decision-copy"><small>3 · DECIDA</small><b>Qual é o resultado desta execução?</b></div><button data-action="approve" class="approve"><span class="decision-icon">✓</span><span><b>Aprovar</b><small>Execução correta</small></span><kbd>A</kbd></button><button data-action="adjust" class="adjust"><span class="decision-icon">↗</span><span><b>Solicitar ajuste</b><small>Corrigir via WhatsApp</small></span><kbd>J</kbd></button><button data-action="reject" class="reject"><span class="decision-icon">×</span><span><b>Reprovar</b><small>Execução não aceita</small></span><kbd>R</kbd></button></div>'
     : '<div class="readonly-dock"><b>Modo acompanhamento</b><span>Seu perfil pode acompanhar a execução e os relatórios, mas não tomar decisões.</span></div>';
-  return '<div class="viewer-head"><div class="viewer-title"><small>2 · CONFIRA A EXECUÇÃO</small><b>'+esc(x.task)+'</b><span>'+esc(x.network)+' · '+esc(x.store)+'</span></div><div><button data-z="out" aria-label="Reduzir zoom">−</button><span>'+Math.round(state.zoom*100)+'%</span><button data-z="in" aria-label="Aumentar zoom">+</button><button data-z="rotate" aria-label="Girar foto">↻</button><button data-z="fit">Ajustar</button></div></div><div class="photo-stage"><button data-nav="-1" aria-label="Execução anterior">‹</button><img src="'+x.image_url+'" alt="Foto da execução '+esc(x.task)+' em '+esc(x.store)+'" style="transform:scale('+state.zoom+') rotate('+state.rotation+'deg)"><button data-nav="1" aria-label="Próxima execução">›</button></div>'+actions;
+  return '<div class="viewer-head"><div class="viewer-title"><small>2 · CONFIRA A EXECUÇÃO</small><b title="'+esc(x.store)+'">'+esc(x.store)+'</b><span class="viewer-meta">'+esc(reportedWhen(x))+' · '+esc(x.task)+'</span></div><div class="photo-tools"><button data-z="out" aria-label="Reduzir zoom">−</button><span data-zoom-label aria-live="polite">'+Math.round(state.zoom*100)+'%</span><button data-z="in" aria-label="Aumentar zoom">+</button><button data-z="rotate" aria-label="Girar foto">↻</button><button data-z="fit" title="Mostrar a foto inteira, sem recorte">Foto inteira</button></div></div><div class="photo-stage"><button data-nav="-1" aria-label="Execução anterior">‹</button><div class="photo-viewport" tabindex="0" aria-label="Foto da execução; amplie para explorar detalhes"><div class="photo-canvas"><img src="'+esc(x.image_url)+'" alt="Foto da execução '+esc(x.task)+' em '+esc(x.store)+'"><span class="photo-feedback" role="status">Carregando foto…</span></div></div><button data-nav="1" aria-label="Próxima execução">›</button></div>'+actions;
 }
 function analysis(x){
   return '<div class="analysis-scroll"><div class="analysis-title"><div><small>CONTEXTO DA EXECUÇÃO</small><b>Informações para decidir com segurança</b></div><span class="pill '+x.status+'">'+statusLabel[x.status]+'</span></div>'+
   '<section class="context-identity"><div class="context-eyebrow">LOJA</div><div class="store-identity"><div><b>'+esc(x.store)+'</b><span>'+esc(x.network)+(x._metadata?.network_origin==='inferred_store_name'?' (inferida)':'')+' · '+esc(x._metadata?.city||x.region||'—')+(x._metadata?.city&&x._metadata?.uf?' / '+esc(x._metadata.uf):'')+'</span></div><code>'+esc(x.code||'—')+'</code></div></section>'+
-  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>'+(x.source==='pptx_import'?'Ambiente de origem':'Cliente')+'</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>'+(x.source==='pptx_import'?'Data no relatório':'Capturada em')+'</span><b>'+(x.source==='pptx_import'?esc(x._metadata?.source_date||date(x.captured_at))+(x._metadata?.source_time_precision==='date'?' · Horário não informado':''):date(x.captured_at)+' · '+time(x.captured_at))+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'Importação PPTX':'Importação CSV')+'</b></div></div></section>'+
+  '<section class="context-group"><h3>Execução</h3><div class="context-grid"><div><span>Tarefa</span><b>'+esc(x.task)+'</b></div><div><span>'+(x.source==='pptx_import'?'Ambiente de origem':'Cliente')+'</span><b>'+esc(x.client)+'</b></div><div><span>Operação</span><b>'+esc(x.operation)+'</b></div><div><span>'+(x.source==='pptx_import'?'Data no relatório':'Capturada em')+'</span><b>'+esc(reportedWhen(x))+'</b></div><div><span>Origem</span><b>'+(x.source==='mobile_app'?'CIA Campo':x.source==='pptx_import'?'Importação PPTX':'Importação CSV')+'</b></div></div></section>'+
   '<section class="context-group"><h3>Equipe responsável</h3><div class="people-list"><div><span class="person-avatar">P</span><div><span>Promotor</span><b>'+esc(x.promoter)+'</b><small>'+(contactPhone(x.promoterContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div><div><span class="person-avatar">S</span><div><span>Supervisor</span><b>'+esc(x.supervisor)+'</b><small>'+(contactPhone(x.supervisorContact)?'WhatsApp cadastrado':'Contato não cadastrado')+'</small></div></div></div></section>'+
   '<details class="history-card"><summary>Histórico da execução <span>'+x.history.length+'</span></summary><ol>'+x.history.slice().reverse().map(h=>'<li>'+esc(h)+'</li>').join('')+'</ol></details></div>';
 }
@@ -629,7 +636,42 @@ function review(){
   '<nav class="mobile-nav"><button data-tab="queue" class="'+(state.mobile==='queue'?'active':'')+'">1 · Fila</button><button data-tab="viewer" class="'+(state.mobile==='viewer'?'active':'')+'">2 · Execução</button><button data-tab="analysis" class="'+(state.mobile==='analysis'?'active':'')+'">3 · Contexto</button></nav></div>';
   bindGlobalNav();bindReview();
 }
+let photoObserver=null;
+function layoutPhoto(center=false){
+  const viewport=document.querySelector('.execution-workspace .photo-viewport');
+  const canvas=viewport?.querySelector('.photo-canvas'),img=canvas?.querySelector('img');
+  if(!img||!viewport.isConnected)return;
+  const g=photoGeometry(viewport.offsetWidth,viewport.offsetHeight,img.naturalWidth,img.naturalHeight,state.rotation,state.zoom);
+  if(!g)return;
+  viewport.classList.toggle('is-zoomed',state.zoom>1);
+  canvas.style.width=g.canvasWidth+'px';
+  canvas.style.height=g.canvasHeight+'px';
+  img.style.width=g.width+'px';
+  img.style.height=g.height+'px';
+  img.style.transform='translate(-50%, -50%) rotate('+g.angle+'deg)';
+  img.style.visibility='visible';
+  canvas.querySelector('.photo-feedback').hidden=true;
+  if(center||state.zoom<=1){
+    viewport.scrollLeft=(viewport.scrollWidth-viewport.clientWidth)/2;
+    viewport.scrollTop=(viewport.scrollHeight-viewport.clientHeight)/2;
+  }
+  const label=document.querySelector('[data-zoom-label]');
+  if(label){label.textContent=Math.round(state.zoom*100)+'%';label.title='Zoom relativo à foto inteira';}
+}
+function bindPhoto(){
+  photoObserver?.disconnect();
+  const viewport=document.querySelector('.execution-workspace .photo-viewport'),img=viewport?.querySelector('img');
+  if(!img)return;
+  const loaded=()=>{if(img.isConnected)layoutPhoto(true)};
+  const failed=()=>{if(img.isConnected){const msg=viewport.querySelector('.photo-feedback');msg.hidden=false;msg.textContent='Não foi possível carregar a foto.';}};
+  img.addEventListener('load',loaded);
+  img.addEventListener('error',failed);
+  if(img.complete){if(img.naturalWidth)loaded();else failed();}
+  photoObserver=new ResizeObserver(()=>{if(viewport.isConnected)layoutPhoto(false)});
+  photoObserver.observe(viewport);
+}
 function bindReview(){
+  bindPhoto();
   document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{state.queue=b.dataset.q;render()});
   document.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{state.selected=b.dataset.id;state.zoom=1;state.rotation=0;if(innerWidth<900)state.mobile='viewer';render()});
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{state.mobile=b.dataset.tab;render()});
@@ -641,8 +683,8 @@ function bindReview(){
   document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>zoom(b.dataset.z));
 }
 function navigate(d){const a=list();if(!a.length)return;let i=a.findIndex(x=>x.id===state.selected);state.selected=a[(Math.max(i,0)+d+a.length)%a.length].id;state.zoom=1;state.rotation=0;render()}
-function zoom(a){if(a==='in')state.zoom=Math.min(2.4,state.zoom+.15);if(a==='out')state.zoom=Math.max(.5,state.zoom-.15);if(a==='rotate')state.rotation=(state.rotation+90)%360;if(a==='fit'){state.zoom=1;state.rotation=0}render()}
-function nextOpen(){const n=state.rows.find(x=>x.status==='pending'||x.status==='resubmitted');if(n)state.selected=n.id}
+function zoom(a){if(a==='in')state.zoom=Math.min(2.4,state.zoom+.15);if(a==='out')state.zoom=Math.max(.5,state.zoom-.15);if(a==='rotate')state.rotation=(state.rotation+90)%360;if(a==='fit'){state.zoom=1;state.rotation=0}layoutPhoto(true)}
+function nextOpen(){const n=state.rows.find(x=>x.status==='pending'||x.status==='resubmitted');if(n){state.selected=n.id;state.zoom=1;state.rotation=0}}
 async function decision(a){
   const x=current();
   if(a==='approve'){
@@ -1368,6 +1410,7 @@ function accessDenied(title,message){
 }
 // Temporary BKO photos-only mode. Other modules remain in source for restoration.
 function render(){
+  photoObserver?.disconnect();
   document.body.classList.remove('public-mode');
   document.querySelector('.back-to-top')?.remove();
   if(location.hash!=='#execucao')history.replaceState({},'',location.pathname+location.search+'#execucao');
