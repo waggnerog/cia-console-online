@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {photoGeometry} from '../src/lib/photoGeometry.js';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {isPptxPilot,PPTX_PILOT_WORKSPACE,modelsFor,requireModel,validateEmbeddedReport,possibleCrossFormatConflicts,legacySourceDay,possibleLegacyConflict} from '../src/lib/importModels.js';
@@ -120,3 +121,34 @@ test('simulated cross-format conflict: no new evidence or import history on ambi
 test('pilot stays isolated from all other workspaces',()=>{assert.equal(isPptxPilot(PPTX_PILOT_WORKSPACE),true);assert.equal(isPptxPilot('customer-workspace'),false);assert.equal(isPptxPilot(undefined),false);const f=fixture(1);f.rows[0].code='TESTE-001';assert.equal(validateEmbeddedReport(f).rows.length,1);});
 
 test('date-only external photo keeps capture time null and original day',async()=>{const f=fakeSupabase(),report=fixture(1);report.rows[0].localDate='2026-12-08';report.rows[0].rawDate='08/12/2026';const a=args(f,report);assert.deepEqual(await persistPptx(a),{imported:1,duplicates:0});assert.equal(f.db.evidences[0].captured_at,null);assert.equal(f.db.evidences[0].metadata.source_time_precision,'date');assert.equal(f.db.evidences[0].metadata.source_local_day,'2026-12-08');assert.deepEqual(await persistPptx(a),{imported:0,duplicates:1});});
+
+
+test('BKO fit preserves the complete photo for portrait, landscape, square and panoramic originals',()=>{
+ for(const [vw,vh] of [[714,402],[900,620],[290,360],[320,140],[1920,1080]]){
+  for(const [w,h] of [[960,1280],[1080,1440],[1440,1080],[1024,1024],[6000,400],[400,6000],[32,32]]){
+   for(const angle of [0,90,180,270]){
+    const g=photoGeometry(vw,vh,w,h,angle);
+    const swap=angle===90||angle===270;
+    assert.ok((swap?g.height:g.width)<=vw+1e-7);
+    assert.ok((swap?g.width:g.height)<=vh+1e-7);
+    assert.ok(Math.abs(g.width/g.height-w/h)<1e-9);
+    assert.equal(g.canvasWidth,vw);
+    assert.equal(g.canvasHeight,vh);
+   }
+  }
+ }
+});
+test('BKO zoom uses a scrollable canvas and reset restores the full frame',()=>{
+ const fit=photoGeometry(714,402,960,1280);
+ assert.equal(fit.height,402);
+ assert.equal(fit.width,301.5);
+ const zoom=photoGeometry(714,402,960,1280,0,2.4);
+ assert.ok(zoom.canvasHeight>402);
+ assert.ok(zoom.canvasWidth>=zoom.width);
+ const rotated=photoGeometry(714,402,960,1280,90,2.4);
+ assert.ok(rotated.canvasWidth>=rotated.height);
+ assert.ok(rotated.canvasHeight>=rotated.width);
+ assert.deepEqual(photoGeometry(714,402,960,1280,0,1),fit);
+ assert.equal(photoGeometry(0,402,960,1280),null);
+ assert.equal(photoGeometry(714,402,0,0),null);
+});
