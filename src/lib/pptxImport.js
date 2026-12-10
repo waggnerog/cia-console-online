@@ -24,31 +24,37 @@ function verifyExisting(row,e,offset,operationId){
 }
 export async function preflightPptx(supabase,workspace,workspaceName,report){
  validateEmbeddedReport(report);
- if(normalize(report.environment)!==normalize(workspaceName))fail('Ambiente do relatório ('+report.environment+') diferente do ambiente selecionado ('+workspaceName+').');
+ const sameOrigin=normalize(report.environment)===normalize(workspaceName);
+ // The destination is explicitly selected in BKO. An external label is provenance, not authorization.
  const codes=[...new Set(report.rows.map(r=>r.code))],stores=[];
  for(const group of batches(codes))stores.push(...must(await supabase.from('stores').select('id,code,name,network,region').eq('workspace_id',workspace).eq('active',true).in('code',group)));
  const people=await paged((a,b)=>supabase.from('people').select('id,full_name,person_role').eq('workspace_id',workspace).eq('person_role','promoter').order('id').range(a,b));
  const operations=await paged((a,b)=>supabase.from('operations').select('id,name').eq('workspace_id',workspace).eq('active',true).order('id').range(a,b));
- const problems=[],rows=[];
+ const problems=[],warnings=[],rows=[];
+ if(!sameOrigin)warnings.push('Origem '+report.environment+' será preservada; destino selecionado: '+workspaceName+'. Sem associação automática ao Cadastro Mestre de outro ambiente.');
  for(const r of report.rows){
   const s=stores.filter(x=>x.code===r.code),p=exactMatches(people,'full_name',r.promoter);
-  if(s.length!==1){problems.push('Slide '+r.slide+': PDV '+r.code+' não encontrado ou ambíguo no Cadastro Mestre.');continue}
-  const registered=normalize(String(s[0].name).replace(new RegExp('^'+r.code+'\\s*[-–:]\\s*'),''));
-  if(![normalize(r.store),normalize(r.clientStore)].includes(registered)){problems.push('Slide '+r.slide+': nome do PDV '+r.code+' diverge do Cadastro Mestre.');continue}
-  if(p.length!==1){problems.push('Slide '+r.slide+': colaborador não encontrado ou ambíguo no Cadastro Mestre.');continue}
   if(r.blob.size>20*1024*1024){problems.push('Slide '+r.slide+': imagem excede o limite de 20 MB.');continue}
+  const registered=s.length===1?normalize(String(s[0].name).replace(/^[A-Za-z0-9][A-Za-z0-9._-]*\s+[-–:]\s+/,'')):'';
+  const match=sameOrigin&&s.length===1&&[normalize(r.store),normalize(r.clientStore)].includes(registered)?s[0]:null;
+  const promoter=sameOrigin&&p.length===1?p[0]:null;
+  const parts=String(r.store).split(/\s+[-–]\s+/).map(x=>x.trim()).filter(Boolean);
+  const inferredNetwork=parts.length>1?parts[0]:null;
+  if(!match)warnings.push('Slide '+r.slide+': PDV '+r.code+' mantido conforme relatório, sem vínculo no Cadastro Mestre.');
+  if(!promoter)warnings.push('Slide '+r.slide+': colaborador mantido conforme relatório, sem vínculo cadastral.');
   const id=await idFor(workspace,r.fingerprint),ext=r.mime==='image/jpeg'?'jpg':'png';
-  rows.push({...r,id,storeId:s[0].id,promoterId:p[0].id,network:s[0].network,region:s[0].region,path:workspace+'/pptx/'+id+'.'+ext});
+  rows.push({...r,id,storeId:match?.id||null,promoterId:promoter?.id||null,network:match?.network||inferredNetwork,networkOrigin:match?.network?'master':inferredNetwork?'inferred_store_name':'missing',region:match?.region||r.uf||null,path:workspace+'/pptx/'+id+'.'+ext});
  }
- if(!operations.length)problems.push('Não há operação ativa neste ambiente.');
  const existing=await existingById(supabase,workspace,rows.map(r=>r.id));
- return {rows,problems,operations,existing};
+ return {rows,problems,warnings,operations,existing,sameOrigin};
 }
 async function verifyCrossFormat(supabase,workspace,rows,offset){
  const other=[];
- for(const group of batches([...new Set(rows.map(r=>r.storeId))]))other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata,source').eq('workspace_id',workspace).in('store_id',group).order('id').range(a,b)));
+ for(const group of batches([...new Set(rows.map(r=>r.storeId).filter(Boolean))]))other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata,source').eq('workspace_id',workspace).in('store_id',group).order('id').range(a,b)));
+ const unlinked=rows.filter(r=>!r.storeId);
+ if(unlinked.length)other.push(...await paged((a,b)=>supabase.from('evidences').select('id,store_id,captured_at,metadata,source').eq('workspace_id',workspace).is('store_id',null).eq('metadata->>source_format','pptx').order('id').range(a,b)));
  const issues=[];
- for(const row of rows){const possible=possibleCrossFormatConflicts(row,other,offset);if(possible.length)issues.push('Slide '+row.slide+' (PDV '+row.code+'): '+possible.length+' registro(s) possivelmente duplicado(s).')}
+ for(const row of rows){const scoped=row.storeId?other:other.filter(e=>e.store_id===null&&normalize(e.metadata?.source_environment)===normalize(row.environment)&&String(e.metadata?.source_store_code)===row.code);const possible=possibleCrossFormatConflicts(row,scoped,offset);if(possible.length)issues.push('Slide '+row.slide+' (PDV '+row.code+'): '+possible.length+' registro(s) possivelmente duplicado(s).')}
  if(issues.length)fail('Conciliação entre formatos necessária antes de importar. '+issues.join(' '));
 }
 async function ensureBlob(supabase,row){
@@ -64,7 +70,7 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
  assertContext();
  const plan=await preflightPptx(supabase,workspace,workspaceName,report);
  if(plan.problems.length||plan.rows.length!==report.rows.length)fail(plan.problems.join('\n')||'Validação incompleta.');
- if(!plan.operations.some(o=>o.id===operationId))fail('Selecione uma operação ativa.');
+ if(operationId!==null&&!plan.operations.some(o=>o.id===operationId))fail('Selecione uma operação ativa ou deixe sem vínculo.');
  for(const r of plan.rows)if(plan.existing.has(r.id)){verifyExisting(r,plan.existing.get(r.id),offset,operationId);assertContext();await ensureBlob(supabase,r)}
  const pending=plan.rows.filter(r=>!plan.existing.has(r.id)),duplicates=plan.rows.length-pending.length;
  if(!pending.length)return {imported:0,duplicates};
@@ -80,7 +86,7 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
    id:r.id,workspace_id:workspace,operation_id:operationId,store_id:r.storeId,promoter_id:r.promoterId,import_id:imp.id,
    // Existing RLS and check constraint use csv_import as the generic imported source.
    source:'csv_import',status:'pending',storage_path:r.path,original_file_name:'slide-'+r.slide+(r.mime==='image/jpeg'?'.jpg':'.png'),captured_at:new Date(r.localDate+offset).toISOString(),
-   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_local_day:r.localDate.slice(0,10),source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,region:r.region}
+   metadata:{source_format:'pptx',source_model:MODEL,source_environment:r.environment,source_file:fileName,source_slide:r.slide,source_date:r.rawDate,source_local_day:r.localDate.slice(0,10),source_offset:offset,source_store_code:r.code,source_store_name:r.store,client_store:r.clientStore,address:r.address,city:r.city,uf:r.uf,promoter:r.promoter,task:r.research,classification:r.answer,raw_text:r.rawText,image_sha256:r.imageHash,pptx_fingerprint:r.fingerprint,image_width:r.width,image_height:r.height,network:r.network,network_origin:r.networkOrigin,region:r.region,store_link_status:r.storeId?'linked':'unlinked',promoter_link_status:r.promoterId?'linked':'unlinked'}
   })));
   // UUID primary key prevents duplicates even if two users race. Verify server rows,
   // including after ambiguous transport errors, before claiming completion.
@@ -115,13 +121,14 @@ export function openPptxImport({supabase,state,modal,loadCloudRows,render}){
    const plan=await preflightPptx(supabase,workspace,workspaceName,report);
    if(run!==generation||!r.isConnected)return;
    const counts='<p><b>'+report.rows.length+' fotos</b> · '+new Set(report.rows.map(x=>x.code)).size+' PDVs · '+new Set(report.rows.map(x=>x.promoter)).size+' colaboradores · '+plan.existing.size+' já registradas.</p><p>'+safe(report.environment)+' · '+safe(report.period)+'</p>';
+   const warnings=plan.warnings.length?'<p><b>Importação sem cadastro prévio permitida.</b> '+plan.rows.filter(x=>!x.storeId).length+' foto(s) sem vínculo de PDV. Os dados originais serão preservados.</p><details><summary>Conferir avisos de cadastro</summary><ul>'+plan.warnings.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul></details>':'';
    const detail='<details><summary>Conferir todos os slides</summary><div style="max-height:180px;overflow:auto">'+report.rows.map(x=>'<p>Slide '+x.slide+' · '+safe(x.code)+' · '+safe(x.clientStore)+' · '+safe(x.promoter)+' · '+safe(x.rawDate)+' · '+safe(x.research)+'</p>').join('')+'</div></details>';
    if(plan.problems.length){status.innerHTML=counts+detail+'<p><b>Importação bloqueada.</b></p><ul>'+plan.problems.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>';setHint('Corrija as pendências acima ou selecione outro arquivo.');return}
-   status.innerHTML=counts+detail+'<div style="display:grid;gap:12px;margin-top:14px"><label style="display:grid;gap:4px">Operação<select id="pptxOp" style="width:100%"><option value="">Selecione</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label style="display:grid;gap:4px">Fuso horário do relatório<select id="pptxOffset" style="width:100%"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>Possíveis duplicidades entre modelos serão bloqueadas.</p><p>Ao concluir, você confirma a operação e o fuso exibidos acima.</p><p id="pptxResult" aria-live="polite"></p></div>';
+   status.innerHTML=counts+'<p><b>Destino:</b> '+safe(workspaceName)+' · <b>Origem do arquivo:</b> '+safe(report.environment)+'</p>'+warnings+detail+'<div style="display:grid;gap:12px;margin-top:14px"><label style="display:grid;gap:4px">Operação<select id="pptxOp" style="width:100%"><option value="">Sem vínculo com operação</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label style="display:grid;gap:4px">Fuso horário do relatório<select id="pptxOffset" style="width:100%"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>Possíveis duplicidades entre modelos serão bloqueadas.</p><p>Ao concluir, você confirma a operação e o fuso exibidos acima.</p><p id="pptxResult" aria-live="polite"></p></div>';
    const op=status.querySelector('#pptxOp'),tz=status.querySelector('#pptxOffset'),result=status.querySelector('#pptxResult');
-   if(plan.operations.length===1)op.value=plan.operations[0].id;
+   if(plan.sameOrigin&&plan.operations.length===1)op.value=plan.operations[0].id;
    if(state.workspace?.settings?.timezone==='America/Sao_Paulo')tz.value='-03:00';
-   const sync=()=>{btn.disabled=busy;setHint(!op.value?'Selecione a operação.':!tz.value?'Confirme o fuso horário.':'Tudo pronto. Clique em Concluir importação.')};
+   const sync=()=>{btn.disabled=busy;setHint(!tz.value?'Confirme o fuso horário.':'Tudo pronto. Clique em Concluir importação.')};
    ready={file,report,op,tz,result,sync};[op,tz].forEach(x=>x.onchange=sync);
   }catch(e){if(run===generation){status.textContent='Importação bloqueada: '+(e?.message||String(e));setHint('Nenhuma foto foi importada. Confira o motivo acima e selecione outro arquivo.')}}
   finally{if(run===generation){busy=false;input.disabled=false;btn.disabled=false;btn.textContent='Concluir importação';if(ready)ready.sync()}}
@@ -131,12 +138,12 @@ export function openPptxImport({supabase,state,modal,loadCloudRows,render}){
   if(busy)return;
   if(!ready){await validate();return}
   const {file,report,op,tz,result,sync}=ready;
-  if(!op.value||!tz.value){sync();(!op.value?op:tz).focus();return}
+  if(!tz.value){sync();tz.focus();return}
   busy=true;btn.disabled=true;input.disabled=true;op.disabled=true;tz.disabled=true;btn.textContent='Importando…';
   setHint('Gravando e verificando as imagens. Não feche esta janela.');result.textContent='';
   const closers=[...r.querySelectorAll('[data-close]')].map(x=>[x,x.onclick]);closers.forEach(([x])=>x.onclick=()=>{});
   try{
-   const done=await persistPptx({supabase,workspace,workspaceName,report,fileName:file.name,operationId:op.value,offset:tz.value,assertContext});
+   const done=await persistPptx({supabase,workspace,workspaceName,report,fileName:file.name,operationId:op.value||null,offset:tz.value,assertContext});
    result.textContent=done.imported+' foto(s) confirmada(s) no banco; '+done.duplicates+' já registradas.';
    setHint(result.textContent);btn.textContent='Fechar e ver fotos';btn.disabled=false;ready=null;
    btn.onclick=()=>{r.remove();render()};
