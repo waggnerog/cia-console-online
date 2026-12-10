@@ -102,31 +102,44 @@ export async function persistPptx({supabase,workspace,workspaceName,report,fileN
 export function openPptxImport({supabase,state,modal,loadCloudRows,render}){
  const workspace=state.membership?.workspace_id,workspaceName=state.workspace?.name,user=state.user?.id,role=state.membership?.role;
  const assertContext=()=>{if(!isPptxPilot(workspace)||state.membership?.workspace_id!==workspace||state.user?.id!==user||!['owner','admin','bko'].includes(state.membership?.role)||!state.services?.bko_enabled)fail('Ambiente ou permissão alterados. Reinicie a importação.')};
- const r=modal('<header><div><small>IMPORTAÇÃO</small><h2>Relatório de fotos Involves (.PPTX)</h2></div><button data-close>×</button></header><div class="modal-body"><p>Selecione o relatório original, sem editar os slides. Nenhuma foto será gravada durante a validação.</p><input type="file" id="pptxInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"><div id="pptxStatus" aria-live="polite"></div></div>');
- const status=r.querySelector('#pptxStatus'),input=r.querySelector('#pptxInput');let generation=0;
- if(!isPptxPilot(workspace)||!['owner','admin','bko'].includes(role)){input.disabled=true;status.textContent='Modelo em homologação, disponível apenas no ambiente de teste autorizado.';return}
- input.onchange=async()=>{
-  const file=input.files?.[0],run=++generation;if(!file)return;
-  status.textContent='Validando estrutura e Cadastro Mestre…';input.disabled=true;
+ const r=modal('<header><div><small>IMPORTAÇÃO · POWERPOINT</small><h2>Importar fotos do Involves</h2></div><button data-close>×</button></header><div class="modal-body"><p>1. Selecione o relatório .PPTX. 2. Confira os dados. 3. Clique em Concluir importação.</p><input type="file" id="pptxInput" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"><div id="pptxStatus" aria-live="polite" style="margin-top:12px"></div></div><footer style="position:sticky;bottom:0;background:white;display:flex;flex-direction:column;align-items:stretch;z-index:2"><p id="pptxHint" role="status" style="margin:0;font-size:13px;color:#475569">Selecione um arquivo para começar.</p><button id="pptxSave" class="primary wide" style="width:100%;min-height:44px" disabled>Concluir importação</button></footer>');
+ const status=r.querySelector('#pptxStatus'),input=r.querySelector('#pptxInput'),btn=r.querySelector('#pptxSave'),hint=r.querySelector('#pptxHint');let generation=0, busy=false, ready=null;
+ const setHint=s=>{hint.textContent=s};
+ if(!isPptxPilot(workspace)||!['owner','admin','bko'].includes(role)){input.disabled=true;setHint('Modelo em homologação, disponível apenas no ambiente de teste autorizado.');return}
+ const validate=async()=>{
+  const file=input.files?.[0],run=++generation;if(!file||busy)return;
+  busy=true;ready=null;btn.disabled=true;btn.textContent='Validando arquivo…';input.disabled=true;status.textContent='Validando estrutura, imagens e Cadastro Mestre…';setHint('Nenhuma foto será gravada nesta etapa.');
   try{
-   assertContext();
-   requireModel(MODEL,file,role);
+   assertContext();requireModel(MODEL,file,role);
    const report=validateEmbeddedReport(await parseInvolvesPptx(file));
    const plan=await preflightPptx(supabase,workspace,workspaceName,report);
    if(run!==generation||!r.isConnected)return;
    const counts='<p><b>'+report.rows.length+' fotos</b> · '+new Set(report.rows.map(x=>x.code)).size+' PDVs · '+new Set(report.rows.map(x=>x.promoter)).size+' colaboradores · '+plan.existing.size+' já registradas.</p><p>'+safe(report.environment)+' · '+safe(report.period)+'</p>';
-   const detail='<details><summary>Conferir todos os slides</summary><div style="max-height:240px;overflow:auto">'+report.rows.map(x=>'<p>Slide '+x.slide+' · '+safe(x.code)+' · '+safe(x.clientStore)+' · '+safe(x.promoter)+' · '+safe(x.rawDate)+' · '+safe(x.research)+'</p>').join('')+'</div></details>';
-   if(plan.problems.length){status.innerHTML=counts+detail+'<p><b>Importação bloqueada.</b></p><ul>'+plan.problems.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>';return}
-   status.innerHTML=counts+detail+'<label>Operação<select id="pptxOp"><option value="">Selecione</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label>Fuso horário usado no relatório<select id="pptxOffset"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>O CIA bloqueará possíveis duplicidades com outros modelos no mesmo PDV e dia (ou registros sem data) quando não houver hash de conteúdo. Confira também se a origem já foi importada.</p><label><input type="checkbox" id="pptxConfirm"> Conferi a operação, o fuso e o relatório original.</label><button id="pptxSave" class="primary wide" disabled>Importar fotos validadas</button><p id="pptxResult" aria-live="polite"></p>';
-   const op=status.querySelector('#pptxOp'),tz=status.querySelector('#pptxOffset'),confirm=status.querySelector('#pptxConfirm'),btn=status.querySelector('#pptxSave'),result=status.querySelector('#pptxResult');
-   const sync=()=>btn.disabled=!(op.value&&tz.value&&confirm.checked);[op,tz,confirm].forEach(x=>x.onchange=sync);
-   btn.onclick=async()=>{
-    btn.disabled=true;input.disabled=true;op.disabled=true;tz.disabled=true;confirm.disabled=true;
-    result.textContent='Gravando e verificando as imagens…';
-    try{const done=await persistPptx({supabase,workspace,workspaceName,report,fileName:file.name,operationId:op.value,offset:tz.value,assertContext});result.textContent=done.imported+' foto(s) confirmada(s) no banco; '+done.duplicates+' já registradas.';await loadCloudRows();render()}
-    catch(e){result.textContent='Importação interrompida: '+e.message;input.disabled=false;op.disabled=false;tz.disabled=false;confirm.disabled=false;sync()}
-   };
-  }catch(e){if(run===generation)status.textContent='Importação bloqueada: '+e.message}
-  finally{if(run===generation)input.disabled=false}
+   const detail='<details><summary>Conferir todos os slides</summary><div style="max-height:180px;overflow:auto">'+report.rows.map(x=>'<p>Slide '+x.slide+' · '+safe(x.code)+' · '+safe(x.clientStore)+' · '+safe(x.promoter)+' · '+safe(x.rawDate)+' · '+safe(x.research)+'</p>').join('')+'</div></details>';
+   if(plan.problems.length){status.innerHTML=counts+detail+'<p><b>Importação bloqueada.</b></p><ul>'+plan.problems.map(x=>'<li>'+safe(x)+'</li>').join('')+'</ul>';setHint('Corrija as pendências acima ou selecione outro arquivo.');return}
+   status.innerHTML=counts+detail+'<div style="display:grid;gap:12px;margin-top:14px"><label style="display:grid;gap:4px">Operação<select id="pptxOp" style="width:100%"><option value="">Selecione</option>'+plan.operations.map(x=>'<option value="'+safe(x.id)+'">'+safe(x.name)+'</option>').join('')+'</select></label><label style="display:grid;gap:4px">Fuso horário do relatório<select id="pptxOffset" style="width:100%"><option value="">Confirme o fuso</option><option value="-03:00">UTC−03 (Brasília)</option><option value="-04:00">UTC−04</option><option value="-05:00">UTC−05</option><option value="-02:00">UTC−02</option><option value="+00:00">UTC</option></select></label><p>Possíveis duplicidades entre modelos serão bloqueadas.</p><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="pptxConfirm" style="width:18px;height:18px;flex:none"> Conferi a operação, o fuso e o relatório original.</label><p id="pptxResult" aria-live="polite"></p></div>';
+   const op=status.querySelector('#pptxOp'),tz=status.querySelector('#pptxOffset'),confirm=status.querySelector('#pptxConfirm'),result=status.querySelector('#pptxResult');
+   if(plan.operations.length===1)op.value=plan.operations[0].id;
+   if(state.workspace?.settings?.timezone==='America/Sao_Paulo')tz.value='-03:00';
+   const sync=()=>{btn.disabled=busy||!(op.value&&tz.value&&confirm.checked);setHint(!op.value?'Selecione a operação.':!tz.value?'Confirme o fuso horário.':!confirm.checked?'Marque a confirmação acima para liberar o botão.':'Tudo pronto. Clique em Concluir importação.')};
+   ready={file,report,op,tz,confirm,result,sync};[op,tz,confirm].forEach(x=>x.onchange=sync);
+  }catch(e){if(run===generation){status.textContent='Importação bloqueada: '+(e?.message||String(e));setHint('Nenhuma foto foi importada. Confira o motivo acima e selecione outro arquivo.')}}
+  finally{if(run===generation){busy=false;input.disabled=false;btn.textContent='Concluir importação';if(ready)ready.sync()}}
+ };
+ input.addEventListener('change',validate);
+ btn.onclick=async()=>{
+  if(!ready||busy||btn.disabled)return;
+  const {file,report,op,tz,confirm,result,sync}=ready;
+  busy=true;btn.disabled=true;input.disabled=true;op.disabled=true;tz.disabled=true;confirm.disabled=true;btn.textContent='Importando…';
+  setHint('Gravando e verificando as imagens. Não feche esta janela.');result.textContent='';
+  const closers=[...r.querySelectorAll('[data-close]')].map(x=>[x,x.onclick]);closers.forEach(([x])=>x.onclick=()=>{});
+  try{
+   const done=await persistPptx({supabase,workspace,workspaceName,report,fileName:file.name,operationId:op.value,offset:tz.value,assertContext});
+   result.textContent=done.imported+' foto(s) confirmada(s) no banco; '+done.duplicates+' já registradas.';
+   setHint(result.textContent);btn.textContent='Fechar e ver fotos';btn.disabled=false;ready=null;
+   btn.onclick=()=>{r.remove();render()};
+   try{await loadCloudRows();render()}catch(e){setHint(result.textContent+' Atualize a página para recarregar o visualizador.')}
+  }catch(e){result.textContent='Importação interrompida: '+(e?.message||String(e));busy=false;input.disabled=false;op.disabled=false;tz.disabled=false;confirm.disabled=false;btn.textContent='Concluir importação';sync();setHint(result.textContent)}
+  finally{closers.forEach(([x,fn])=>x.onclick=fn)}
  };
 }
