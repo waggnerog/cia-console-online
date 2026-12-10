@@ -2,7 +2,8 @@
 const clean=v=>String(v??'').trim().replace(/[\r\n]+/g,' ').replace(/[*_`~]/g,'');
 const known=v=>{const s=clean(v);return s&&!['—','-','Não informado','Não informada','Não identificado'].includes(s)?s:''};
 export function adjustmentMessage(x,{type,detail,note='',recipient,when,link}){
- const name=known(recipient?.name).split(/\s+/)[0];
+ const first=known(recipient?.name).split(/\s+/)[0];
+ const name=first===first.toLocaleUpperCase('pt-BR')?first.charAt(0)+first.slice(1).toLocaleLowerCase('pt-BR'):first;
  const supervisor=recipient?.key==='supervisor';
  const store=known(x.store)||'Loja não informada';
  const code=known(x.code);
