@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: cia-production-deploy
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -17,6 +21,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - run: node --test tests/photo-import.test.mjs
       - run: npm ci
       - run: npm run build
       - uses: peaceiris/actions-gh-pages@v4
