@@ -25,7 +25,7 @@ export function validateEmbeddedReport(report){
   for(const field of ['code','store','promoter','research','rawDate','localDate','fingerprint','imageHash']){
    if(typeof row[field]!=='string'||!row[field].trim())throw new Error('Campo obrigatório ausente: '+field+' (registro '+row.slide+').');
   }
-  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(row.code)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(row.localDate)||!Number.isFinite(Date.parse(row.localDate+'Z'))||!(/^[a-f0-9]{64}$/.test(row.imageHash)&&/^[a-f0-9]{64}$/.test(row.fingerprint)))throw new Error('Identificação inválida no registro '+row.slide+'.');
+  if(!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(row.code)||!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2})?$/.test(row.localDate)||!Number.isFinite(Date.parse(row.localDate.length===10?row.localDate:row.localDate+'Z'))||!(/^[a-f0-9]{64}$/.test(row.imageHash)&&/^[a-f0-9]{64}$/.test(row.fingerprint)))throw new Error('Identificação inválida no registro '+row.slide+'.');
   if(!(row.blob instanceof Blob)||row.blob.size===0||row.blob.type!==row.mime||!['image/jpeg','image/png'].includes(row.mime)||!Number.isInteger(row.width)||!Number.isInteger(row.height)||row.width<1||row.height<1||row.environment!==report.environment)throw new Error('Imagem ou ambiente inválido no registro '+row.slide+'.');
   if(seen.has(row.fingerprint))throw new Error('Registro duplicado: '+row.slide+'.');
   seen.add(row.fingerprint);
